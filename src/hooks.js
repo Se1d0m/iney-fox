@@ -24,11 +24,25 @@ function settingsPath() {
   return path.join(os.homedir(), '.claude', 'settings.json');
 }
 
+// На Windows хук всегда идёт через PowerShell (поле shell): Git Bash стоит не у всех.
+// Команда читает событие из stdin байтами (без порчи кириллицы), отправляет Инею
+// и при любой ошибке молча завершается с кодом 0, ничего не печатая:
+// Иней не должен мешать Claude Code, даже если он выключен или сломан.
+const WIN_COMMAND =
+  "try { $i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); " +
+  `Invoke-RestMethod -Uri 'http://${MARKER}' -Method Post -ContentType 'application/json; charset=utf-8' ` +
+  '-Body $m.ToArray() -TimeoutSec 2 | Out-Null } catch {}; exit 0';
+
+const POSIX_COMMAND =
+  `curl -s -o /dev/null -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- 'http://${MARKER}' || true`;
+
+function hookEntry(platform = process.platform) {
+  if (platform === 'win32') return { type: 'command', shell: 'powershell', command: WIN_COMMAND, timeout: 5 };
+  return { type: 'command', command: POSIX_COMMAND, timeout: 5 };
+}
+
 function hookCommand(platform = process.platform) {
-  // curl.exe есть в Windows 10+. Явное .exe нужно, чтобы в Windows PowerShell
-  // не сработал одноимённый псевдоним Invoke-WebRequest.
-  const curl = platform === 'win32' ? 'curl.exe' : 'curl';
-  return `${curl} -s -m 2 -X POST -H "Content-Type: application/json" --data-binary @- http://${MARKER}`;
+  return hookEntry(platform).command;
 }
 
 function isOurs(group) {
@@ -51,7 +65,7 @@ function removeHooks(settings) {
 function addHooks(settings, platform = process.platform) {
   const out = removeHooks(settings);
   const hooks = { ...(out.hooks || {}) };
-  const entry = { type: 'command', command: hookCommand(platform), timeout: 5 };
+  const entry = hookEntry(platform);
   for (const event of TOOL_EVENTS) {
     hooks[event] = [...(hooks[event] || []), { matcher: '*', hooks: [entry] }];
   }
@@ -64,6 +78,34 @@ function addHooks(settings, platform = process.platform) {
 
 function isInstalled(settings) {
   return Object.values(settings?.hooks || {}).some((groups) => Array.isArray(groups) && groups.some(isOurs));
+}
+
+// Хуки стоят, но от старой версии Инея (например, curl под Git Bash).
+function isOutdated(settings, platform = process.platform) {
+  if (!isInstalled(settings)) return false;
+  const current = JSON.stringify(hookEntry(platform));
+  let count = 0;
+  for (const groups of Object.values(settings.hooks)) {
+    if (!Array.isArray(groups)) continue;
+    for (const group of groups.filter(isOurs)) {
+      for (const h of group.hooks) {
+        if (JSON.stringify(h) !== current) return true;
+        count++;
+      }
+    }
+  }
+  return count !== TOOL_EVENTS.length + OTHER_EVENTS.length;
+}
+
+// Вызывается при запуске: тихо обновляет хуки старой версии.
+function upgrade(file = settingsPath()) {
+  try {
+    if (isOutdated(readSettings(file))) {
+      install(file);
+      return true;
+    }
+  } catch {}
+  return false;
 }
 
 function readSettings(file = settingsPath()) {
@@ -105,6 +147,9 @@ module.exports = {
   MARKER,
   settingsPath,
   hookCommand,
+  hookEntry,
+  isOutdated,
+  upgrade,
   addHooks,
   removeHooks,
   isInstalled,

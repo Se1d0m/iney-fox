@@ -157,6 +157,7 @@ app.on('window-all-closed', (e) => e.preventDefault());
 
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.se1d0m.iney');
+  hooks.upgrade();
   createWindow();
   createTray();
   startServer();

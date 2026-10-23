@@ -14,7 +14,9 @@ test('добавляет хуки и сохраняет чужие', () => {
   assert.equal(after.hooks.Stop.length, 2);
   assert.deepEqual(after.hooks.Stop[0].hooks[0], foreign);
   assert.equal(after.hooks.PreToolUse[0].matcher, '*');
-  assert.match(after.hooks.PreToolUse[0].hooks[0].command, /^curl\.exe /);
+  const entry = after.hooks.PreToolUse[0].hooks[0];
+  assert.equal(entry.shell, 'powershell');
+  assert.match(entry.command, /exit 0$/);
   assert.ok(hooks.isInstalled(after));
 });
 
@@ -39,4 +41,22 @@ test('install и uninstall работают с файлом и делают ре
   hooks.uninstall(file);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { theme: 'dark' });
   assert.equal(fs.readdirSync(dir).filter((f) => f.includes('iney-backup')).length, 2);
+});
+
+test('хуки старой версии считаются устаревшими и обновляются', () => {
+  const old = { type: 'command', command: 'curl.exe --data-binary @- http://127.0.0.1:47321/iney/event' };
+  const settings = { hooks: { Stop: [{ hooks: [old] }, { hooks: [foreign] }] } };
+  assert.ok(hooks.isOutdated(settings, 'win32'));
+  assert.ok(!hooks.isOutdated(hooks.addHooks(settings, 'win32'), 'win32'));
+  assert.ok(!hooks.isOutdated({}, 'win32'));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iney-'));
+  const file = path.join(dir, 'settings.json');
+  fs.writeFileSync(file, JSON.stringify(settings));
+  assert.ok(hooks.upgrade(file));
+  const after = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(!hooks.isOutdated(after));
+  assert.equal(after.hooks.Stop.length, 2);
+  assert.deepEqual(after.hooks.Stop[0].hooks[0], foreign);
+  assert.ok(!hooks.upgrade(file));
 });
