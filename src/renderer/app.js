@@ -1,7 +1,9 @@
 // Этап 1: карточки сессий текстом. Лисёнок и анимации появятся на этапах 2–3.
 
+// sessions.js подключён обычным скриптом, его имена уже в общей области окна:
+// берём их через IneySessions, не объявляя повторно.
 const $ = (id) => document.getElementById(id);
-const { STATES, formatElapsed } = globalThis.IneySessions;
+const ui = globalThis.IneySessions;
 const MAX_CARDS = 3;
 
 let connected = false;
@@ -19,7 +21,7 @@ function render() {
   $('status').textContent = !connected
     ? 'Не подключён'
     : list.length
-      ? STATES[overall]
+      ? ui.STATES[overall]
       : 'Спит, жду сессий Claude Code';
   document.body.dataset.state = overall;
 
@@ -33,7 +35,7 @@ function render() {
     const detail = el('div', 'detail', s.detail || s.lastEvent);
     const meta = el('div', 'meta');
     const since = s.taskStartedAt ?? s.startedAt;
-    meta.append(el('span', '', `ID ${s.shortId}`), el('span', 'elapsed', formatElapsed(Date.now() - since)));
+    meta.append(el('span', '', `ID ${s.shortId}`), el('span', 'elapsed', ui.formatElapsed(Date.now() - since)));
     meta.lastChild.dataset.since = since;
     card.title = `${s.cwd}\n${s.lastEvent}`;
     card.append(top, detail, meta);
@@ -44,7 +46,7 @@ function render() {
 
 // Время работы тикает без новых событий.
 setInterval(() => {
-  for (const n of document.querySelectorAll('.elapsed')) n.textContent = formatElapsed(Date.now() - Number(n.dataset.since));
+  for (const n of document.querySelectorAll('.elapsed')) n.textContent = ui.formatElapsed(Date.now() - Number(n.dataset.since));
 }, 1000);
 
 window.iney.onStatus((st) => {
