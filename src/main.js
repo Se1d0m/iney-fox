@@ -3,7 +3,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const hooks = require('./hooks');
-const { Sessions, findInterrupt } = require('./sessions');
+const { Sessions, findInterrupt, recoverFromTranscript } = require('./sessions');
 const { readTailLines } = require('./transcript');
 const { Archive } = require('./archive');
 
@@ -209,7 +209,10 @@ function startServer() {
       }
       const record = { received_at: new Date().toISOString(), ...event };
       fs.appendFile(logFile(), JSON.stringify(forLog(record)) + '\n', () => {});
-      if (sessions.apply(record, Date.now())) sendSessions();
+      const changed = sessions.apply(record, Date.now());
+      // Сессию видим впервые (Иней запустили посреди работы) — название и план берём из файла переписки.
+      for (const p of sessions.pendingRecovery()) sessions.recover(p.id, recoverFromTranscript(readTailLines(p.path, 2 * 1024 * 1024)));
+      if (changed) sendSessions();
     });
   });
   server.on('error', (err) => {

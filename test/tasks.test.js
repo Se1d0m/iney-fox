@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Sessions, nextPlan, planStep, summarize, activityText, findInterrupt, eventTime } = require('../src/sessions');
+const { Sessions, nextPlan, planStep, summarize, activityText, findInterrupt, eventTime, recoverFromTranscript } = require('../src/sessions');
 const { Archive } = require('../src/archive');
 
 const fixture = (name) =>
@@ -138,6 +138,29 @@ test('журнал приложения: прерывание по файлу п
   s.interrupt(t.id, findInterrupt(lines, t.since));
   assert.equal(records[3].outcome, 'interrupted');
   assert.equal(records[3].endedAt - records[3].startedAt, Date.parse('2026-10-23T17:10:58.007Z') - eventTime(QI[QI.length - 1]));
+});
+
+test('Иней запустили посреди задачи: название, запрос и план берутся из файла переписки', () => {
+  const lines = fs.readFileSync(path.join(__dirname, 'fixtures', 'transcript-recover.jsonl'), 'utf8').split(/\r?\n/).filter(Boolean);
+  const info = recoverFromTranscript(lines);
+  assert.equal(info.title, 'Презентация про белых лис');
+  assert.equal(info.prompt, 'Сделай презентацию про белых лис');
+  assert.deepEqual(planStep(info.plan), { index: 2, total: 3, done: 1, text: 'Сделать слайды' }, 'старый план не подмешивается');
+
+  const { s } = store();
+  s.apply({ session_id: 'r', hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: 'slides.pptx' }, transcript_path: 'x.jsonl' }, 0);
+  assert.deepEqual(s.pendingRecovery(), [{ id: 'r', path: 'x.jsonl' }]);
+  assert.ok(s.recover('r', info));
+  assert.deepEqual(s.pendingRecovery(), [], 'только один раз');
+  const card = s.cards(1)[0];
+  assert.equal(card.title, 'Презентация про белых лис');
+  assert.equal(card.progress, 'Шаг 2 из 3: Сделать слайды');
+  // То, что пришло событиями, важнее восстановленного.
+  const { s: s2 } = store();
+  s2.apply({ session_id: 'q', hook_event_name: 'UserPromptSubmit', prompt: 'Новое', session_title: 'Свежее название', transcript_path: 'x.jsonl' }, 0);
+  s2.recover('q', info);
+  assert.equal(s2.get('q').title, 'Свежее название');
+  assert.deepEqual(recoverFromTranscript([]), { title: '', prompt: '', plan: null });
 });
 
 test('архив сохраняется в файл, новые сверху, не больше предела', () => {

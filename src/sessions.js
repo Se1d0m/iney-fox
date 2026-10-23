@@ -383,6 +383,23 @@ class Sessions {
     return true;
   }
 
+  // Сессии, которые Иней видит впервые и ещё не дополнил из файла переписки.
+  pendingRecovery() {
+    return [...this.map.values()].filter((s) => s.transcriptPath && !s.recovered).map((s) => ({ id: s.id, path: s.transcriptPath }));
+  }
+
+  // Дополняет сессию тем, что нашлось в файле переписки; то, что уже пришло событиями, не трогает.
+  recover(id, info) {
+    const s = this.map.get(id);
+    if (!s || s.recovered) return false;
+    s.recovered = true;
+    let changed = false;
+    if (info?.title && !s.title) (s.title = info.title), (changed = true);
+    if (info?.prompt && !s.prompt) (s.prompt = info.prompt), (changed = true);
+    if (info?.plan && !s.plan && s.taskEndedAt == null) (s.plan = info.plan), (changed = true);
+    return changed;
+  }
+
   // Вы посмотрели законченную задачу: карточка уходит из окна (запись уже в архиве).
   see(id) {
     const s = this.map.get(id);
@@ -464,6 +481,45 @@ class Sessions {
   }
 }
 
+// Текст сообщения пользователя из файла переписки, если это настоящий запрос (не служебный, не ответ инструмента).
+function userText(j) {
+  if (j.type !== 'user') return '';
+  const c = j.message?.content;
+  const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((p) => p?.type === 'text').map((p) => p.text) : [];
+  const t = parts.find((x) => typeof x === 'string' && x.trim());
+  return t && !t.trim().startsWith('<') && !t.startsWith(INTERRUPT_MARK) ? t.trim() : '';
+}
+
+// Иней увидел сессию впервые (запустили посреди работы): достаём из конца файла переписки
+// название сессии, последний запрос и план текущей задачи.
+function recoverFromTranscript(lines) {
+  const out = { title: '', prompt: '', plan: null };
+  const parsed = [];
+  for (const l of lines) {
+    try {
+      parsed.push(JSON.parse(l));
+    } catch {}
+  }
+  let lastPrompt = -1;
+  parsed.forEach((j, i) => {
+    if (j.type === 'custom-title' && j.customTitle) out.title = clip(j.customTitle, 100);
+    else if (j.type === 'agent-name' && j.agentName && !out.title) out.title = clip(j.agentName, 100);
+    const t = userText(j);
+    if (t) {
+      lastPrompt = i;
+      out.prompt = clip(t, 500);
+    }
+  });
+  // План — только из вызовов после последнего запроса: старый план к текущей задаче не относится.
+  for (const j of parsed.slice(lastPrompt + 1)) {
+    if (j.type !== 'assistant' || !Array.isArray(j.message?.content)) continue;
+    for (const p of j.message.content) {
+      if (p?.type === 'tool_use' && isPlanTool(p.name)) out.plan = nextPlan(out.plan, p.name, p.input);
+    }
+  }
+  return out;
+}
+
 // Ищет в конце файла переписки (строки JSONL) отметку прерывания, сделанную не раньше since.
 // Возвращает её время или null.
 const INTERRUPT_MARK = '[Request interrupted by user';
@@ -504,6 +560,7 @@ const api = {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_BUSY_TIMEOUT_MS,
   findInterrupt,
+  recoverFromTranscript,
   nextPlan,
   planStep,
   summarize,
