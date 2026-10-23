@@ -80,6 +80,9 @@ function createWindow() {
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
+    // Окно не становится активным: не забирает фокус у вашей работы, и первый же щелчок
+    // по кнопке срабатывает (иначе Windows тратит его на активацию окна).
+    focusable: false,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
