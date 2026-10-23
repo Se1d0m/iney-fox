@@ -76,7 +76,9 @@ function writeSettings(settings, file = settingsPath()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file)) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    fs.copyFileSync(file, `${file}.iney-backup-${stamp}`);
+    let backup = `${file}.iney-backup-${stamp}`;
+    for (let i = 2; fs.existsSync(backup); i++) backup = `${file}.iney-backup-${stamp}-${i}`;
+    fs.copyFileSync(file, backup);
   }
   fs.writeFileSync(file, JSON.stringify(settings, null, 2) + '\n', 'utf8');
 }
