@@ -6,6 +6,7 @@ const hooks = require('./hooks');
 const { Sessions, findInterrupt, recoverFromTranscript } = require('./sessions');
 const { readTailLines } = require('./transcript');
 const { Archive } = require('./archive');
+const { placeAfterResize, restoreBounds } = require('./geometry');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -36,20 +37,21 @@ const sessions = new Sessions({
   },
 });
 
-// Окно растёт вверх от нижнего края: запоминаем левый край и низ окна.
+// Запоминаем верх и низ окна: в верхней половине экрана окно растёт вниз, в нижней — вверх.
+// Если монитор, где стояло окно, отключили, возвращаемся в правый нижний угол.
 function loadBounds() {
+  let saved = null;
   try {
-    const b = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
-    const bottom = b.bottom ?? b.y + 200; // в 0.1.x хранился верх окна высотой 200
-    // Если монитор, где стояло окно, отключили, возвращаемся к позиции по умолчанию.
-    const visible = screen.getAllDisplays().some((d) => {
-      const a = d.workArea;
-      return b.x >= a.x && bottom - 1 >= a.y && b.x < a.x + a.width && bottom - 1 < a.y + a.height;
-    });
-    if (visible) return { x: b.x, y: bottom - HEIGHT };
+    saved = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
   } catch {}
-  const a = screen.getPrimaryDisplay().workArea;
-  return { x: a.x + a.width - WIDTH - 24, y: a.y + a.height - HEIGHT - 24 };
+  const { x, y } = restoreBounds(
+    saved,
+    screen.getAllDisplays().map((d) => d.workArea),
+    screen.getPrimaryDisplay().workArea,
+    WIDTH,
+    HEIGHT,
+  );
+  return { x, y };
 }
 
 function saveBounds() {
@@ -60,13 +62,13 @@ function saveBounds() {
   } catch {}
 }
 
-// Окно подгоняет высоту под карточки, низ остаётся на месте.
+// Окно подгоняет высоту под карточки и не выходит за края экрана.
 function resizeTo(height) {
   if (!win || win.isDestroyed()) return;
   const h = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(height)));
   const b = win.getBounds();
   if (b.height === h) return;
-  win.setBounds({ x: b.x, y: b.y + b.height - h, width: WIDTH, height: h });
+  win.setBounds(placeAfterResize(b, h, screen.getDisplayMatching(b).workArea));
 }
 
 function createWindow() {
