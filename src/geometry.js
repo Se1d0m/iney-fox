@@ -31,4 +31,23 @@ function restoreBounds(saved, areas, primary, width, height, margin = 24) {
   return placeAfterResize({ x: saved.x, y: topHalf ? saved.y : bottom - height, width, height }, height, area);
 }
 
-module.exports = { placeAfterResize, restoreBounds };
+// Окно отпустили после перетаскивания: если край окна ближе threshold к краю рабочей
+// области, ставим вплотную. Заодно возвращаем окно, если его вытащили за край.
+const SNAP_PX = 20;
+function snapToEdges(b, area, threshold = SNAP_PX) {
+  let { x, y } = b;
+  const right = area.x + area.width - b.width;
+  const bottom = area.y + area.height - b.height;
+  if (Math.abs(x - area.x) <= threshold || x < area.x) x = area.x;
+  else if (Math.abs(x - right) <= threshold || x > right) x = right;
+  if (Math.abs(y - area.y) <= threshold || y < area.y) y = area.y;
+  else if (Math.abs(y - bottom) <= threshold || y > bottom) y = Math.max(area.y, bottom);
+  return { x, y, width: b.width, height: b.height };
+}
+
+// Положение по умолчанию: правый нижний угол основного экрана с отступом.
+function defaultBounds(primary, width, height, margin = 24) {
+  return { x: primary.x + primary.width - width - margin, y: primary.y + primary.height - height - margin, width, height };
+}
+
+module.exports = { placeAfterResize, restoreBounds, snapToEdges, defaultBounds, SNAP_PX };

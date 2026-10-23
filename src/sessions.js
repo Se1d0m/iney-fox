@@ -554,6 +554,27 @@ function findInterrupt(lines, since) {
   return null;
 }
 
+// Число по-русски: 1 задача, 2 задачи, 5 задач.
+function plural(n, one, few, many) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return `${n} ${one}`;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
+// Подсказка у значка в трее: что происходит, одной строкой.
+function summaryLine(cards, openCount = 0) {
+  if (!cards.length) return openCount ? 'Иней: все задачи просмотрены' : 'Иней: спит, сессий нет';
+  const count = (st) => cards.filter((c) => (Array.isArray(st) ? st.includes(c.state) : c.state === st)).length;
+  const parts = [plural(cards.length, 'задача', 'задачи', 'задач')];
+  const wait = count('waiting');
+  const done = count('done');
+  if (wait) parts.push(`${wait} ждёт вас`);
+  if (done) parts.push(`${done} ${done % 10 === 1 && done % 100 !== 11 ? 'готова' : 'готовы'}`);
+  return `Иней: ${parts.join(', ')}`;
+}
+
 function formatElapsed(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(sec / 3600);
@@ -577,6 +598,8 @@ const api = {
   summarize,
   activityText,
   projectName,
+  summaryLine,
+  plural,
   formatElapsed,
   eventTime,
 };

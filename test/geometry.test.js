@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { placeAfterResize, restoreBounds } = require('../src/geometry');
+const { placeAfterResize, restoreBounds, snapToEdges, defaultBounds } = require('../src/geometry');
 
 // Экран 2560×1440, панель задач снизу 48 px.
 const AREA = { x: 0, y: 0, width: 2560, height: 1392 };
@@ -22,6 +22,26 @@ test('окно не выходит за края рабочей области',
   assert.equal(placeAfterResize({ x: -50, y: 1300, width: 340, height: 80 }, 300, AREA).x, 0);
   assert.equal(placeAfterResize({ x: 100, y: 1380, width: 340, height: 80 }, 300, AREA).y, 1092);
   assert.equal(placeAfterResize({ x: 100, y: -300, width: 340, height: 452 }, 452, AREA).y, 0);
+});
+
+test('О2: отпустили окно у края — оно прилипает вплотную', () => {
+  const w = 340;
+  const h = 186;
+  // В 15 px от правого края и в 10 px от низа — встаёт в угол.
+  assert.deepEqual(snapToEdges({ x: 2560 - w - 15, y: 1392 - h - 10, width: w, height: h }, AREA), { x: 2220, y: 1206, width: w, height: h });
+  // У левого и верхнего края.
+  assert.deepEqual(snapToEdges({ x: 12, y: 18, width: w, height: h }, AREA), { x: 0, y: 0, width: w, height: h });
+  // Дальше 20 px — остаётся где поставили.
+  assert.deepEqual(snapToEdges({ x: 500, y: 400, width: w, height: h }, AREA), { x: 500, y: 400, width: w, height: h });
+  assert.deepEqual(snapToEdges({ x: 30, y: 400, width: w, height: h }, AREA), { x: 30, y: 400, width: w, height: h });
+  // Вытащили за край — возвращается на экран.
+  assert.deepEqual(snapToEdges({ x: 2500, y: -60, width: w, height: h }, AREA), { x: 2220, y: 0, width: w, height: h });
+  // Второй монитор справа: прилипает к его краям.
+  assert.deepEqual(snapToEdges({ x: 2570, y: 1032 - h - 5, width: w, height: h }, RIGHT), { x: 2560, y: 846, width: w, height: h });
+});
+
+test('«Вернуть окно в угол» — правый нижний угол основного экрана', () => {
+  assert.deepEqual(defaultBounds(AREA, 340, 186), { x: 2196, y: 1182, width: 340, height: 186 });
 });
 
 test('О3: при запуске окно возвращается на видимый экран, если монитор отключили', () => {

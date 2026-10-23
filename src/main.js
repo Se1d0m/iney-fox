@@ -6,7 +6,13 @@ const hooks = require('./hooks');
 const { Sessions, findInterrupt, recoverFromTranscript } = require('./sessions');
 const { readTailLines } = require('./transcript');
 const { Archive } = require('./archive');
-const { placeAfterResize, restoreBounds } = require('./geometry');
+const { placeAfterResize, restoreBounds, snapToEdges, defaultBounds } = require('./geometry');
+const { Prefs } = require('./prefs');
+const { summaryLine } = require('./sessions');
+
+// INEY_SCALE — для проверки вида при масштабе экрана 125% и 150% (условие О6),
+// не меняя настройки Windows. Должно стоять до готовности приложения.
+if (Number(process.env.INEY_SCALE) > 0) app.commandLine.appendSwitch('force-device-scale-factor', String(Number(process.env.INEY_SCALE)));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -27,6 +33,8 @@ const stateFile = () => path.join(dataDir(), 'window.json');
 
 // Законченные задачи уходят в архив (кнопка «Архив» внизу окна).
 let archive = null;
+// Настройки Инея: звук и пр.
+let prefs = null;
 
 // Тайм-аут карточки без событий, минуты. INEY_SESSION_TIMEOUT_MIN — для проверок.
 const SESSION_TIMEOUT_MIN = Number(process.env.INEY_SESSION_TIMEOUT_MIN) || 10;
@@ -95,7 +103,30 @@ function createWindow() {
   win.setAlwaysOnTop(true, 'screen-saver');
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.showInactive());
-  win.on('moved', saveBounds);
+  // Отпустили окно после перетаскивания: у края экрана оно прилипает вплотную.
+  win.on('moved', () => {
+    const b = win.getBounds();
+    const snapped = snapToEdges(b, screen.getDisplayMatching(b).workArea);
+    if (snapped.x !== b.x || snapped.y !== b.y) win.setBounds(snapped);
+    saveBounds();
+  });
+}
+
+// Пункт трея «Вернуть окно в угол»: если окно потерялось или мешает.
+function resetPosition() {
+  if (!win) return;
+  const b = win.getBounds();
+  win.setBounds(defaultBounds(screen.getPrimaryDisplay().workArea, WIDTH, b.height));
+  saveBounds();
+  win.showInactive();
+  updateTray();
+}
+
+function showArchive() {
+  if (!win) return;
+  win.showInactive();
+  send('iney:show-archive');
+  updateTray();
 }
 
 function toggleWindow() {
@@ -116,24 +147,47 @@ function setConnected(on) {
   updateTray();
 }
 
+// Пункты меню в трее.
+function trayTemplate() {
+  const connected = hooks.installed();
+  return [
+    { label: win?.isVisible() ? 'Скрыть Инея' : 'Показать Инея', click: toggleWindow },
+    { label: 'Открыть архив', click: showArchive },
+    { label: 'Вернуть окно в угол', click: resetPosition },
+    { type: 'separator' },
+    {
+      label: 'Звук',
+      type: 'checkbox',
+      checked: prefs.get('sound'),
+      click: () => {
+        prefs.set('sound', !prefs.get('sound'));
+        send('iney:prefs', prefs.all());
+        updateTray();
+      },
+    },
+    {
+      label: 'Подключён к Claude Code',
+      type: 'checkbox',
+      checked: connected,
+      click: () => setConnected(!connected),
+    },
+    { label: 'Открыть журнал событий', click: () => shell.showItemInFolder(logFile()) },
+    { type: 'separator' },
+    { label: 'Выход', click: () => app.quit() },
+  ];
+}
+
 function updateTray() {
   if (!tray) return;
-  const connected = hooks.installed();
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: win?.isVisible() ? 'Скрыть Инея' : 'Показать Инея', click: toggleWindow },
-      { type: 'separator' },
-      {
-        label: 'Подключён к Claude Code',
-        type: 'checkbox',
-        checked: connected,
-        click: () => setConnected(!connected),
-      },
-      { label: 'Открыть журнал событий', click: () => shell.showItemInFolder(logFile()) },
-      { type: 'separator' },
-      { label: 'Выход', click: () => app.quit() },
-    ]),
-  );
+  tray.setContextMenu(Menu.buildFromTemplate(trayTemplate()));
+  updateTrayTooltip();
+}
+
+// Подсказка при наведении на значок: «Иней: 2 задачи, 1 ждёт вас».
+function updateTrayTooltip() {
+  if (!tray) return;
+  const all = sessions.list();
+  tray.setToolTip(summaryLine(all.filter((s) => s.card), all.length));
 }
 
 function createTray() {
@@ -150,11 +204,13 @@ function send(channel, payload) {
 
 function sendStatus() {
   send('iney:status', { connected: hooks.installed(), settingsPath: hooks.settingsPath() });
+  send('iney:prefs', prefs.all());
   sendSessions();
 }
 
 function sendSessions() {
   const all = sessions.list();
+  updateTrayTooltip();
   send('iney:sessions', {
     overall: sessions.overall(),
     list: all.filter((s) => s.card),
@@ -233,6 +289,7 @@ app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.se1d0m.iney');
   hooks.upgrade();
   archive = new Archive(path.join(dataDir(), 'archive.json'));
+  prefs = new Prefs(path.join(dataDir(), 'prefs.json'));
   createWindow();
   createTray();
   startServer();

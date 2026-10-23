@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('iney', {
   onSessions: (cb) => ipcRenderer.on('iney:sessions', (_e, data) => cb(data)),
   onStatus: (cb) => ipcRenderer.on('iney:status', (_e, data) => cb(data)),
   onError: (cb) => ipcRenderer.on('iney:error', (_e, msg) => cb(msg)),
+  onShowArchive: (cb) => ipcRenderer.on('iney:show-archive', () => cb()),
+  onPrefs: (cb) => ipcRenderer.on('iney:prefs', (_e, p) => cb(p)),
   connect: () => ipcRenderer.invoke('iney:connect'),
   hide: () => ipcRenderer.invoke('iney:hide'),
   see: (id) => ipcRenderer.invoke('iney:see', id),

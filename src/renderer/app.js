@@ -172,6 +172,19 @@ async function loadArchive() {
   render();
 }
 
+// Пункт трея «Открыть архив».
+window.iney.onShowArchive?.(() => {
+  view = 'archive';
+  loadArchive();
+});
+
+// Настройки (звук пригодится на этапе 3).
+let prefs = { sound: true };
+window.iney.onPrefs?.((p) => {
+  prefs = p;
+  document.body.dataset.sound = p.sound ? 'on' : 'off';
+});
+
 $('toggleArchive').addEventListener('click', () => {
   view = view === 'archive' ? 'now' : 'archive';
   if (view === 'archive') loadArchive();
