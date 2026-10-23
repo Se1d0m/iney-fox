@@ -1,9 +1,10 @@
 // Архив законченных задач: что просили, чем закончилось, сколько заняло.
-// Хранится в %APPDATA%\Iney\archive.json, новые сверху, не больше LIMIT записей.
+// Хранится в %APPDATA%\Iney\archive.json, новые сверху, не больше LIMIT записей:
+// пользователь хочет видеть 10 последних задач, более старые удаляются сами.
 const fs = require('fs');
 const path = require('path');
 
-const LIMIT = 100;
+const LIMIT = 10;
 
 class Archive {
   constructor(file, limit = LIMIT) {

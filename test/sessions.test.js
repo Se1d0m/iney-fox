@@ -142,13 +142,20 @@ test('события не по порядку не сбивают состоян
   assert.equal(s.get('y').state, 'accepted', 'новая задача снова меняет состояние');
 });
 
-test('порядок карточек: ждёт вас → готово → работает', () => {
+test('порядок карточек: новая задача сверху, старые ниже; заголовок — самое важное состояние', () => {
   const s = new Sessions();
-  s.apply({ session_id: 'work', hook_event_name: 'PreToolUse', tool_name: 'Bash' }, 3);
-  s.apply({ session_id: 'done', hook_event_name: 'Stop' }, 2);
-  s.apply({ session_id: 'wait', hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, 1);
-  assert.deepEqual(s.list(10).map((x) => x.id), ['wait', 'done', 'work']);
-  assert.equal(s.overall(), 'waiting');
+  s.apply({ session_id: 'old', hook_event_name: 'UserPromptSubmit', prompt: 'старая' }, 1);
+  s.apply({ session_id: 'mid', hook_event_name: 'UserPromptSubmit', prompt: 'средняя' }, 2);
+  s.apply({ session_id: 'new', hook_event_name: 'UserPromptSubmit', prompt: 'новая' }, 3);
+  assert.deepEqual(s.cards(10).map((x) => x.id), ['new', 'mid', 'old']);
+  // События старых задач не двигают их наверх.
+  s.apply({ session_id: 'old', hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, 4);
+  s.apply({ session_id: 'mid', hook_event_name: 'Stop' }, 5);
+  assert.deepEqual(s.cards(10).map((x) => x.id), ['new', 'mid', 'old']);
+  assert.equal(s.overall(), 'waiting', 'в заголовке — «ждёт вас», хоть карточка и внизу');
+  // Новая задача в старой сессии поднимает её наверх.
+  s.apply({ session_id: 'old', hook_event_name: 'UserPromptSubmit', prompt: 'ещё одна' }, 6);
+  assert.deepEqual(s.cards(10).map((x) => x.id), ['old', 'new', 'mid']);
   assert.equal(new Sessions().overall(), 'sleeping');
 });
 

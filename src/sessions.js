@@ -438,10 +438,12 @@ class Sessions {
     return (s.taskStartedAt != null && s.taskEndedAt == null) || (s.taskEndedAt != null && !s.seen);
   }
 
-  // Все сессии для показа: сначала самые важные, при равенстве — самые свежие.
+  // Все сессии для показа: новая задача сверху, старые ниже (так попросил пользователь).
+  // Порядок не прыгает от каждого события: место карточки меняется, только когда начинается новая задача.
   list(now = Date.now()) {
+    const since = (s) => s.taskStartedAt ?? s.startedAt;
     return [...this.map.values()]
-      .sort((a, b) => PRIORITY[a.state] - PRIORITY[b.state] || b.lastEventAt - a.lastEventAt)
+      .sort((a, b) => since(b) - since(a) || b.startedAt - a.startedAt)
       .map((s) => {
         const step = planStep(s.plan);
         const running = s.taskStartedAt != null && s.taskEndedAt == null;
@@ -482,8 +484,9 @@ class Sessions {
 
   // Общее состояние Инея: самое важное среди карточек; «отдыхает», если сессии открыты,
   // но все задачи просмотрены; «спит», если сессий нет.
+  // Порядок карточек тут не важен: берём самое важное состояние («ждёт вас» → «готово» → «работает»).
   overall() {
-    const top = this.cards()[0];
+    const top = this.cards().sort((a, b) => PRIORITY[a.state] - PRIORITY[b.state])[0];
     if (top) return top.state;
     return this.map.size ? 'idle' : 'sleeping';
   }

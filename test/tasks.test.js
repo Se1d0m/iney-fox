@@ -197,6 +197,17 @@ test('архив сохраняется в файл, новые сверху, н
   assert.deepEqual(a.list().map((r) => r.sessionId), ['s5', 's4', 's3']);
   const b = new Archive(file, 3);
   assert.deepEqual(b.list().map((r) => r.title), ['Задача 5', 'Задача 4', 'Задача 3']);
+  // По умолчанию — 10 последних задач, старые удаляются.
+  const file10 = path.join(path.dirname(file), 'archive10.json');
+  const d = new Archive(file10);
+  for (let i = 1; i <= 15; i++) d.add({ sessionId: `s${i}`, title: `Задача ${i}` });
+  assert.equal(d.list().length, 10);
+  assert.equal(d.list()[0].sessionId, 's15');
+  assert.equal(d.list()[9].sessionId, 's6');
+  assert.equal(new Archive(file10).list().length, 10);
+  // Старый архив на 100 записей при загрузке урезается до 10.
+  fs.writeFileSync(file10, JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ sessionId: `o${i}` }))));
+  assert.equal(new Archive(file10).list().length, 10);
   fs.writeFileSync(file, '{ сломан');
   assert.deepEqual(new Archive(file).list(), [], 'повреждённый архив не ломает Инея');
 });

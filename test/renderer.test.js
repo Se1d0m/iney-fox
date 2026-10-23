@@ -83,7 +83,8 @@ test('окно загружается и показывает понятные �
   const now = Date.now();
   s.apply({ session_id: 'aaaaaaaa-1', hook_event_name: 'UserPromptSubmit', prompt: 'Сделай презентацию про лис', session_title: 'Презентация про лис', cwd: 'C:\\p\\лиса' }, now);
   s.apply({ session_id: 'aaaaaaaa-1', hook_event_name: 'PreToolUse', tool_name: 'mcp__ccd_turn__update_plan', tool_input: { items: [{ content: 'Собрать факты', status: 'completed' }, { content: 'Нарисовать слайды', status: 'in_progress' }, { content: 'Проверить', status: 'pending' }] } }, now);
-  s.apply({ session_id: 'bbbbbbbb-2', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Run tests' }, cwd: 'C:\\p\\иней' }, now);
+  // Вторая задача новее — её карточка сверху.
+  s.apply({ session_id: 'bbbbbbbb-2', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Run tests' }, cwd: 'C:\\p\\иней' }, now + 1000);
   handlers.onSessions(payload(s));
   assert.equal(els.status.textContent, 'Ждёт вас');
   assert.equal(document.body.dataset.state, 'waiting');
