@@ -1,0 +1,41 @@
+{
+  "name": "iney-fox",
+  "productName": "Iney",
+  "version": "0.0.1",
+  "description": "Иней — белый лисёнок поверх окон, показывает статус Claude Code",
+  "main": "src/main.js",
+  "author": "Se1d0m",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.7.7",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "com.se1d0m.iney",
+    "productName": "Iney",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Iney-Setup-${version}.exe",
+      "shortcutName": "Иней"
+    }
+  }
+}

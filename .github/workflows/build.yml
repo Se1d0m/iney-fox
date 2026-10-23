@@ -1,0 +1,50 @@
+name: Сборка установщика
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm test
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Iney-Setup
+          path: dist/*.exe
+      # Свежая сборка всегда лежит в релизе latest-build: одна постоянная ссылка на последний .exe
+      - name: Обновить релиз latest-build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest-build --yes --cleanup-tag || true
+          gh release create latest-build dist/*.exe \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Свежая сборка" \
+            --notes "Собрано автоматически из коммита ${GITHUB_SHA::7}. Скачайте Iney-Setup-*.exe и запустите."
