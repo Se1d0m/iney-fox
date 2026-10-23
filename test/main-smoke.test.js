@@ -10,6 +10,7 @@ const Module = require('module');
 function fakeElectron(userData) {
   const ipc = { handle: {}, on: {} };
   const sent = [];
+  const popups = [];
   let menu = [];
   let tooltip = '';
   const area = { x: 0, y: 0, width: 2560, height: 1392 };
@@ -67,7 +68,12 @@ function fakeElectron(userData) {
       on() {}
       setContextMenu() {}
     },
-    Menu: { buildFromTemplate: (t) => ((menu = t), t) },
+    Menu: {
+      buildFromTemplate: (t) => {
+        menu = t;
+        return Object.assign([...t], { popup: (o) => (popups.push(o), undefined) });
+      },
+    },
     ipcMain: {
       handle: (ch, fn) => (ipc.handle[ch] = fn),
       on: (ch, fn) => (ipc.on[ch] = fn),
@@ -80,7 +86,7 @@ function fakeElectron(userData) {
     },
     nativeImage: { createFromPath: () => ({}) },
   };
-  return { electron, ipc, sent, BrowserWindow, menu: () => menu, tooltip: () => tooltip };
+  return { electron, ipc, sent, popups, BrowserWindow, menu: () => menu, tooltip: () => tooltip };
 }
 
 test('главный процесс запускается, трей и окно работают', async () => {
@@ -137,6 +143,12 @@ test('главный процесс запускается, трей и окно
     fake.ipc.on['iney:resize'](null, 400);
     assert.deepEqual([win.bounds.y, win.bounds.height], [0, 400]);
     assert.deepEqual(await fake.ipc.handle['iney:archive'](), []);
+
+    // Правый щелчок по окну открывает то же меню, что в трее (в игре на весь экран трея не видно).
+    fake.ipc.on['iney:menu']();
+    assert.equal(fake.popups.length, 1);
+    assert.equal(fake.popups[0].window, win);
+    assert.ok(fake.menu().some((i) => i.label === 'Вернуть окно в угол'));
   } finally {
     Module._load = origLoad;
     require('http').Server.prototype.listen = origListen;

@@ -303,4 +303,8 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('iney:archive', () => archive.list());
   ipcMain.on('iney:resize', (_e, height) => resizeTo(Number(height) || HEIGHT));
+  // Правый щелчок по окну — то же меню, что в трее: в игре на весь экран трея не видно.
+  ipcMain.on('iney:menu', () => {
+    if (win && !win.isDestroyed()) Menu.buildFromTemplate(trayTemplate()).popup({ window: win });
+  });
 });

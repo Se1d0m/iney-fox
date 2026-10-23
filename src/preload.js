@@ -11,5 +11,6 @@ contextBridge.exposeInMainWorld('iney', {
   see: (id) => ipcRenderer.invoke('iney:see', id),
   archive: () => ipcRenderer.invoke('iney:archive'),
   resize: (height) => ipcRenderer.send('iney:resize', height),
+  menu: () => ipcRenderer.send('iney:menu'),
   ready: () => ipcRenderer.send('iney:ready'),
 });

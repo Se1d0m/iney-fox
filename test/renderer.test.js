@@ -43,9 +43,10 @@ function fakeElement(id) {
 function loadWindow(archiveItems = []) {
   const els = {};
   const handlers = {};
-  const calls = { see: [], resize: [] };
+  const calls = { see: [], resize: [], menu: 0, docListeners: {} };
   const document = {
     body: { dataset: {} },
+    addEventListener: (type, cb) => (calls.docListeners[type] = cb),
     getElementById: (id) => (els[id] ??= fakeElement(id)),
     createElement: (tag) => fakeElement(tag),
     querySelectorAll: () => [],
@@ -55,6 +56,7 @@ function loadWindow(archiveItems = []) {
   iney.connect = iney.hide = iney.ready = () => {};
   iney.see = (id) => calls.see.push(id);
   iney.resize = (h) => calls.resize.push(h);
+  iney.menu = () => calls.menu++;
   iney.archive = async () => archiveItems;
   const context = vm.createContext({ document, window: { iney }, setInterval: () => 0, Date, console });
   context.globalThis = context;
@@ -116,6 +118,14 @@ test('законченная задача: итог, «за …», щелчок 
   assert.equal(p.time.dataset.since, undefined);
   card.click();
   assert.deepEqual(calls.see, ['cccccccc-3']);
+});
+
+test('правый щелчок по окну открывает меню', () => {
+  const { calls } = loadWindow();
+  let prevented = false;
+  calls.docListeners.contextmenu({ preventDefault: () => (prevented = true) });
+  assert.equal(calls.menu, 1);
+  assert.ok(prevented, 'стандартное меню браузера не показывается');
 });
 
 test('без подключения окно предлагает подключиться', () => {

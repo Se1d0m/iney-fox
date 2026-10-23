@@ -190,6 +190,12 @@ $('toggleArchive').addEventListener('click', () => {
   if (view === 'archive') loadArchive();
   else render();
 });
+// Правый щелчок в любом месте окна открывает меню (как у значка в трее).
+document.addEventListener?.('contextmenu', (ev) => {
+  ev.preventDefault();
+  window.iney.menu?.();
+});
+
 $('connect').addEventListener('click', () => window.iney.connect());
 $('hide').addEventListener('click', () => window.iney.hide());
 
