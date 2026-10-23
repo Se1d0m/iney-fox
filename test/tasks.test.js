@@ -93,6 +93,10 @@ test('законченная задача остаётся карточкой, �
     { title: records[0].title, outcome: records[0].outcome, result: records[0].result, project: records[0].project, took: records[0].endedAt - records[0].startedAt },
     { title: 'Презентация', outcome: 'done', result: 'Презентация готова: 12 слайдов.', project: 'лиса', took: 60000 },
   );
+  s.apply({ session_id: 'b', hook_event_name: 'UserPromptSubmit', prompt: 'x' }, 0);
+  s.apply({ session_id: 'b', hook_event_name: 'Stop', last_assistant_message: 'Итог.\r\n\r\n\r\n- первое\n- второе' }, 1);
+  assert.equal(records[1].resultFull, 'Итог.\n\n- первое\n- второе', 'переносы строк в полном итоге сохраняются');
+  s.see('b');
   assert.equal(s.cards().length, 1, 'не просмотрена — карточка на месте');
   assert.equal(s.overall(), 'done');
   assert.ok(s.see('a'));

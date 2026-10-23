@@ -45,6 +45,12 @@ function clip(text, max = 300) {
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
 
+// Как clip, но сохраняет переносы строк (полный итог в архиве).
+function keepLines(text, max) {
+  const s = String(text ?? '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
 
 // Что Claude делает прямо сейчас — по-русски и коротко.
@@ -315,7 +321,7 @@ class Sessions {
         set('thinking');
         break;
       case 'Stop':
-        s.resultFull = clip(e.last_assistant_message, 2000);
+        s.resultFull = keepLines(e.last_assistant_message, 2000);
         s.result = summarize(e.last_assistant_message);
         set('done');
         this.finishTask(s, now, e.prompt_id, 'done');
