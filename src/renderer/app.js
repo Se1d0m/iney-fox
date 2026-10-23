@@ -16,6 +16,12 @@ function el(tag, cls, text) {
   return n;
 }
 
+function elapsedText(s) {
+  if (s.taskStartedAt == null) return '';
+  if (s.running) return ui.formatElapsed(Date.now() - s.taskStartedAt);
+  return `за ${ui.formatElapsed(s.taskEndedAt - s.taskStartedAt)}`;
+}
+
 function render() {
   const { overall, list } = current;
   $('status').textContent = !connected
@@ -34,9 +40,10 @@ function render() {
     top.append(el('span', 'project', s.project), el('span', 'state', s.stateText));
     const detail = el('div', 'detail', s.detail || s.lastEvent);
     const meta = el('div', 'meta');
-    const since = s.taskStartedAt ?? s.startedAt;
-    meta.append(el('span', '', `ID ${s.shortId}`), el('span', 'elapsed', ui.formatElapsed(Date.now() - since)));
-    meta.lastChild.dataset.since = since;
+    const time = el('span', 'elapsed', elapsedText(s));
+    // Тикает только идущая задача; законченная показывает, сколько заняла.
+    if (s.running) time.dataset.since = s.taskStartedAt;
+    meta.append(el('span', '', `ID ${s.shortId}`), time);
     card.title = `${s.cwd}\n${s.lastEvent}`;
     card.append(top, detail, meta);
     box.append(card);
@@ -46,7 +53,7 @@ function render() {
 
 // Время работы тикает без новых событий.
 setInterval(() => {
-  for (const n of document.querySelectorAll('.elapsed')) n.textContent = ui.formatElapsed(Date.now() - Number(n.dataset.since));
+  for (const n of document.querySelectorAll('.elapsed[data-since]')) n.textContent = ui.formatElapsed(Date.now() - Number(n.dataset.since));
 }, 1000);
 
 window.iney.onStatus((st) => {

@@ -23,7 +23,10 @@ const STATES = {
 // Чем меньше число, тем важнее: Иней показывает самое важное состояние.
 const PRIORITY = { waiting: 0, done: 1, error: 2, working: 3, searching: 3, thinking: 3, accepted: 3, idle: 4 };
 
-const SEARCH_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'ToolSearch', 'NotebookRead']);
+// Состояния, в которых задача ещё идёт.
+const ACTIVE = new Set(['accepted', 'thinking', 'searching', 'working', 'waiting']);
+
+const SEARCH_TOOLS =new Set(['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'ToolSearch', 'NotebookRead']);
 const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const WAIT_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
 
@@ -88,6 +91,8 @@ class Sessions {
         project: projectName(e.cwd),
         startedAt: now,
         taskStartedAt: null,
+        taskEndedAt: null,
+        transcriptPath: '',
         lastEventAt: now,
         lastEvent: '',
         state: 'idle',
@@ -103,6 +108,7 @@ class Sessions {
       s.cwd = e.cwd;
       s.project = projectName(e.cwd);
     }
+    if (e.transcript_path) s.transcriptPath = e.transcript_path;
     s.lastEventAt = Math.max(s.lastEventAt, now);
     s.lastEvent = e.tool_name ? `${name} · ${e.tool_name}` : name;
 
@@ -126,6 +132,7 @@ class Sessions {
         s.promptId = e.prompt_id || null;
         s.donePromptId = null;
         s.taskStartedAt = now;
+        s.taskEndedAt = null;
         s.runningTools.clear();
         set('accepted');
         break;
@@ -146,7 +153,9 @@ class Sessions {
         else set('thinking');
         break;
       case 'PermissionRequest':
-        set('waiting', clip(`Разрешить ${e.tool_name || 'действие'}? ${toolSummary(e.tool_input)}`));
+        // В приложении Claude вопрос AskUserQuestion тоже приходит как PermissionRequest.
+        if (QUESTION_TOOLS.has(e.tool_name)) set('waiting', questionText(e));
+        else set('waiting', clip(`Разрешить ${e.tool_name || 'действие'}? ${toolSummary(e.tool_input)}`));
         break;
       case 'PermissionDenied':
         set('thinking');
@@ -158,18 +167,43 @@ class Sessions {
         set('thinking', 'Сжимает контекст');
         break;
       case 'Stop':
-        s.donePromptId = e.prompt_id || s.promptId || '?';
-        s.runningTools.clear();
+        this.finishTask(s, now, e.prompt_id);
         set('done');
         break;
       case 'StopFailure':
-        s.donePromptId = e.prompt_id || s.promptId || '?';
-        s.runningTools.clear();
+        this.finishTask(s, now, e.prompt_id);
         set('error', clip(e.error || 'Ошибка API'));
         break;
       default:
         break;
     }
+    return true;
+  }
+
+  // Задача закончилась: время работы замирает, опоздавшие события этой задачи не учитываются.
+  finishTask(s, now, promptId) {
+    s.donePromptId = promptId || s.promptId || '?';
+    s.runningTools.clear();
+    if (s.taskStartedAt != null && s.taskEndedAt == null) s.taskEndedAt = Math.max(now, s.taskStartedAt);
+  }
+
+  // Сессии в работе, у которых стоит проверить файл переписки на прерывание:
+  // «Стоп» в приложении Claude не присылает ни одного события хука.
+  activeTranscripts() {
+    return [...this.map.values()]
+      .filter((s) => s.transcriptPath && ACTIVE.has(s.state) && s.taskStartedAt != null && s.taskEndedAt == null)
+      .map((s) => ({ id: s.id, path: s.transcriptPath, since: s.taskStartedAt }));
+  }
+
+  // Вы нажали «Стоп»: задача прервана.
+  interrupt(id, at = Date.now()) {
+    const s = this.map.get(id);
+    if (!s || !ACTIVE.has(s.state)) return false;
+    this.finishTask(s, at, s.promptId);
+    s.state = 'error';
+    s.detail = 'Прервано';
+    s.lastEvent = 'Прервано';
+    s.lastEventAt = Math.max(s.lastEventAt, at);
     return true;
   }
 
@@ -202,7 +236,11 @@ class Sessions {
         lastEventAt: s.lastEventAt,
         startedAt: s.startedAt,
         taskStartedAt: s.taskStartedAt,
-        elapsedMs: now - (s.taskStartedAt ?? s.startedAt),
+        taskEndedAt: s.taskEndedAt,
+        // Время текущей задачи: идёт, пока задача не закончилась, потом замирает.
+        // Без задачи (только открыли сессию) времени нет.
+        elapsedMs: s.taskStartedAt == null ? null : (s.taskEndedAt ?? now) - s.taskStartedAt,
+        running: s.taskStartedAt != null && s.taskEndedAt == null,
       }));
   }
 
@@ -211,6 +249,29 @@ class Sessions {
     const top = this.list()[0];
     return top ? top.state : 'sleeping';
   }
+}
+
+// Ищет в конце файла переписки (строки JSONL) отметку прерывания, сделанную не раньше since.
+// Возвращает её время или null.
+const INTERRUPT_MARK = '[Request interrupted by user';
+function findInterrupt(lines, since) {
+  for (let i = lines.length - 1; i >= 0 && i >= lines.length - 50; i--) {
+    let j;
+    try {
+      j = JSON.parse(lines[i]);
+    } catch {
+      continue;
+    }
+    const at = Date.parse(j.timestamp);
+    if (Number.isFinite(at) && at < since) return null;
+    if (j.type !== 'user') continue;
+    const c = j.message?.content;
+    const texts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')) : [];
+    if (texts.some((t) => t.startsWith(INTERRUPT_MARK))) return Number.isFinite(at) ? at : since;
+    // Обычное сообщение пользователя после since — значит, это уже новая задача, прерывания нет.
+    if (texts.some((t) => t && !t.startsWith('<'))) return null;
+  }
+  return null;
 }
 
 function formatElapsed(ms) {
@@ -223,7 +284,7 @@ function formatElapsed(ms) {
   return `${s} с`;
 }
 
-const api = { Sessions, STATES, PRIORITY, DEFAULT_TIMEOUT_MS, DEFAULT_BUSY_TIMEOUT_MS, projectName, formatElapsed, eventTime };
+const api = { Sessions, STATES, PRIORITY, DEFAULT_TIMEOUT_MS, DEFAULT_BUSY_TIMEOUT_MS, findInterrupt, projectName, formatElapsed, eventTime };
 // Модуль подключается и в Node (главный процесс, тесты), и в окне как обычный скрипт.
 if (typeof module === 'object' && module.exports) module.exports = api;
 else globalThis.IneySessions = api;

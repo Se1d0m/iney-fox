@@ -3,7 +3,8 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const hooks = require('./hooks');
-const { Sessions } = require('./sessions');
+const { Sessions, findInterrupt } = require('./sessions');
+const { readTailLines } = require('./transcript');
 
 // Тайм-аут карточки без событий, минуты. INEY_SESSION_TIMEOUT_MIN — для проверок.
 const SESSION_TIMEOUT_MIN = Number(process.env.INEY_SESSION_TIMEOUT_MIN) || 10;
@@ -130,10 +131,23 @@ function sendSessions() {
 }
 
 // Карточки сессий без событий убираем по тайм-ауту (условие С4).
+// «Стоп» в приложении Claude не присылает событий хука, только пишет отметку
+// в файл переписки — поэтому у сессий в работе заглядываем в конец этого файла.
 function startSweeper() {
   setInterval(() => {
     if (sessions.sweep(Date.now()).length) sendSessions();
   }, 15 * 1000).unref();
+  setInterval(() => {
+    let changed = false;
+    for (const t of sessions.activeTranscripts()) {
+      const at = findInterrupt(readTailLines(t.path), t.since);
+      if (at != null && sessions.interrupt(t.id, at)) {
+        changed = true;
+        fs.appendFile(logFile(), JSON.stringify({ received_at: new Date().toISOString(), session_id: t.id, hook_event_name: 'IneyInterruptDetected' }) + '\n', () => {});
+      }
+    }
+    if (changed) sendSessions();
+  }, 2000).unref();
 }
 
 // Хук Claude Code присылает сюда JSON события. Отвечаем пустым телом:

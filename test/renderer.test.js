@@ -72,6 +72,19 @@ test('окно загружается и показывает карточки �
   assert.equal(cards[0].children[2].children[0].textContent, 'ID aaaaaaaa');
 });
 
+test('законченная задача показывает «за …» и не тикает', () => {
+  const { els, handlers } = loadWindow();
+  handlers.onStatus({ connected: true });
+  const s = new Sessions();
+  const t0 = Date.now() - 60000;
+  s.apply({ session_id: 'cccccccc-3', hook_event_name: 'UserPromptSubmit', cwd: 'C:\\p\\a' }, t0);
+  s.apply({ session_id: 'cccccccc-3', hook_event_name: 'Stop' }, t0 + 17000);
+  handlers.onSessions({ overall: s.overall(), list: s.list() });
+  const time = els.sessions.children[0].children[2].children[1];
+  assert.equal(time.textContent, 'за 17 с');
+  assert.equal(time.dataset.since, undefined);
+});
+
 test('без подключения окно предлагает подключиться', () => {
   const { els, handlers } = loadWindow();
   handlers.onStatus({ connected: false });

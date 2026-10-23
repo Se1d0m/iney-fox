@@ -1,0 +1,14 @@
+{"type":"attachment","timestamp":"2026-10-23T17:10:51.449Z"}
+{"type":"file-history-snapshot"}
+{"type":"api-request","timestamp":"2026-10-23T17:10:51.552Z"}
+{"type":"last-prompt"}
+{"type":"custom-title"}
+{"type":"agent-name"}
+{"type":"atis-latch"}
+{"type":"assistant","timestamp":"2026-10-23T17:10:54.611Z","message":{"role":"assistant","content":[{"type":"thinking"}]}}
+{"type":"assistant","timestamp":"2026-10-23T17:10:55.253Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"PowerShell"}]}}
+{"type":"user","timestamp":"2026-10-23T17:10:55.257Z","message":{"role":"user","content":[{"type":"tool_result"}]}}
+{"type":"attachment","timestamp":"2026-10-23T17:10:55.574Z"}
+{"type":"api-request-blob","message":{"role":"system","content":[{"type":"text","text":"<скрыто>"}]}}
+{"type":"api-request","timestamp":"2026-10-23T17:10:55.646Z"}
+{"type":"user","timestamp":"2026-10-23T17:10:58.007Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}

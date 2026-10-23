@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { Sessions, projectName, formatElapsed, eventTime } = require('../src/sessions');
+const { Sessions, projectName, formatElapsed, eventTime, findInterrupt } = require('../src/sessions');
 
 const MIN = 60 * 1000;
 
@@ -150,6 +150,74 @@ test('порядок карточек: ждёт вас → готово → ра
   assert.deepEqual(s.list(10).map((x) => x.id), ['wait', 'done', 'work']);
   assert.equal(s.overall(), 'waiting');
   assert.equal(new Sessions().overall(), 'sleeping');
+});
+
+const QI = fixture('app-question-interrupt.jsonl');
+const QI_ID = '9246ac7f-6e95-48e2-b69d-bb48ba3db9d5';
+const lines = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8').split(/\r?\n/).filter((l) => l.trim());
+
+test('время задачи замирает на «Готово»', () => {
+  const firstStop = QI.findIndex((e) => e.hook_event_name === 'Stop');
+  const store = replay(QI.slice(0, firstStop + 1));
+  const later = eventTime(QI[firstStop]) + 5 * MIN;
+  const s = store.list(later)[0];
+  assert.equal(s.state, 'done');
+  assert.equal(s.running, false);
+  const prompt = QI.find((e) => e.hook_event_name === 'UserPromptSubmit');
+  assert.equal(s.elapsedMs, eventTime(QI[firstStop]) - eventTime(prompt), 'время задачи, а не «сколько прошло»');
+  // Новая задача — время снова идёт с нуля.
+  store.apply({ session_id: QI_ID, hook_event_name: 'UserPromptSubmit', prompt_id: 'new' }, later);
+  const s2 = store.list(later + 3000)[0];
+  assert.equal(s2.running, true);
+  assert.equal(s2.elapsedMs, 3000);
+});
+
+test('у только что открытой сессии времени задачи нет', () => {
+  const store = new Sessions();
+  store.apply({ session_id: 'a', hook_event_name: 'SessionStart' }, 0);
+  const s = store.list(MIN)[0];
+  assert.equal(s.elapsedMs, null);
+  assert.equal(s.running, false);
+});
+
+test('С1: вопрос в приложении приходит и как PreToolUse, и как PermissionRequest — показываем текст вопроса', () => {
+  const ask = QI.filter((e) => e.tool_name === 'AskUserQuestion').map((e) => e.hook_event_name);
+  assert.deepEqual(ask, ['PreToolUse', 'PermissionRequest', 'PostToolUse']);
+  const store = new Sessions();
+  const q = { questions: [{ question: 'Что сделать с файлом?' }] };
+  store.apply({ session_id: 'a', hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: 't', tool_input: q }, 0);
+  store.apply({ session_id: 'a', hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: q }, 1);
+  assert.equal(store.get('a').state, 'waiting');
+  assert.equal(store.get('a').detail, 'Что сделать с файлом?');
+});
+
+test('С1: «Стоп» в приложении не присылает событий — прерывание видно по файлу переписки', () => {
+  const store = replay(QI);
+  const last = QI[QI.length - 1];
+  assert.equal(last.hook_event_name, 'UserPromptSubmit', 'после «Стоп» событий нет');
+  assert.equal(store.get(QI_ID).state, 'accepted');
+  const [t] = store.activeTranscripts();
+  assert.equal(t.id, QI_ID);
+  const at = findInterrupt(lines('transcript-interrupt.jsonl'), t.since);
+  assert.equal(at, Date.parse('2026-10-23T17:10:58.007Z'));
+  assert.ok(store.interrupt(QI_ID, at));
+  const s = store.list(at + 10 * MIN)[0];
+  assert.equal(s.state, 'error');
+  assert.equal(s.detail, 'Прервано');
+  assert.equal(s.running, false);
+  assert.equal(s.elapsedMs, at - eventTime(last));
+  assert.deepEqual(store.activeTranscripts(), [], 'больше не проверяем');
+  // Опоздавшее событие прерванной задачи не возвращает «работает».
+  store.apply({ session_id: QI_ID, hook_event_name: 'PostToolUse', tool_name: 'PowerShell', prompt_id: last.prompt_id }, at + 1000);
+  assert.equal(store.get(QI_ID).state, 'error');
+});
+
+test('отметка прерывания до начала задачи или перед новым сообщением не считается', () => {
+  const tail = lines('transcript-interrupt.jsonl');
+  assert.equal(findInterrupt(tail, Date.parse('2026-10-23T17:11:00Z')), null);
+  const fresh = [...tail, JSON.stringify({ type: 'user', timestamp: '2026-10-23T17:12:00Z', message: { role: 'user', content: 'новая задача' } })];
+  assert.equal(findInterrupt(fresh, Date.parse('2026-10-23T17:10:51Z')), null);
+  assert.equal(findInterrupt(['не json', ''], 0), null);
 });
 
 test('сессия без папки и время работы по-русски', () => {
