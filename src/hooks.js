@@ -40,13 +40,18 @@ function settingsPath() {
 // Команда читает событие из stdin байтами (без порчи кириллицы), отправляет Инею
 // и при любой ошибке молча завершается с кодом 0, ничего не печатая:
 // Иней не должен мешать Claude Code, даже если он выключен или сломан.
-// Сначала проверяем порт не дольше 150 мс: к закрытому порту Windows стучится
-// повторно, и без проверки хук при выключенном Инее висел бы ~2,5 с.
+// Подключаемся не дольше 150 мс: к закрытому порту Windows стучится повторно,
+// и без этого хук при выключенном Инее висел бы ~2,5 с.
+// HTTP-запрос пишем в сокет сами: Invoke-RestMethod грузится ещё ~150 мс.
+// Адрес $u нужен и как метка «это хук Инея» (MARKER).
 const WIN_COMMAND =
-  `try { $c = New-Object Net.Sockets.TcpClient; if (-not $c.ConnectAsync('127.0.0.1', ${PORT}).Wait(150)) { exit 0 }; $c.Close(); ` +
-  "$i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); " +
-  `Invoke-RestMethod -Uri 'http://${MARKER}' -Method Post -ContentType 'application/json; charset=utf-8' ` +
-  '-Body $m.ToArray() -TimeoutSec 2 | Out-Null } catch {}; exit 0';
+  `try { $u = '${MARKER}'; $c = New-Object Net.Sockets.TcpClient; ` +
+  `if (-not $c.ConnectAsync('127.0.0.1', ${PORT}).Wait(150)) { exit 0 }; ` +
+  '$i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); $b = $m.ToArray(); ' +
+  '$h = [Text.Encoding]::ASCII.GetBytes("POST /iney/event HTTP/1.1`r`nHost: $($u.Split(\'/\')[0])`r`n' +
+  'Content-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nConnection: close`r`n`r`n"); ' +
+  '$s = $c.GetStream(); $s.Write($h, 0, $h.Length); $s.Write($b, 0, $b.Length); $s.ReadTimeout = 2000; ' +
+  '[void]$s.Read((New-Object byte[] 64), 0, 64); $c.Close() } catch {}; exit 0';
 
 const POSIX_COMMAND =
   `curl -s -o /dev/null -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- 'http://${MARKER}' || true`;
