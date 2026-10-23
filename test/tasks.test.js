@@ -167,6 +167,29 @@ test('Иней запустили посреди задачи: название,
   assert.deepEqual(recoverFromTranscript([]), { title: '', prompt: '', plan: null });
 });
 
+test('С3: журнал приложения — запрос разрешения, уведомление через 6 с, ответ хука через 10 с', () => {
+  const AP = fixture('app-permission.jsonl');
+  assert.deepEqual(
+    AP.map((e) => e.hook_event_name),
+    ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'PostToolUse', 'Stop'],
+  );
+  const at = (name) => eventTime(AP.find((e) => e.hook_event_name === name));
+  assert.ok(at('PermissionRequest') - at('PreToolUse') < 1000, 'запрос разрешения сразу после PreToolUse');
+  assert.ok(at('Notification') - at('PermissionRequest') > 5000, 'уведомление приходит позже');
+  const { s } = store();
+  for (const e of AP.slice(0, 4)) s.apply(e);
+  const id = AP[0].session_id;
+  const detail = s.get(id).detail;
+  assert.equal(s.get(id).state, 'waiting');
+  assert.match(detail, /^Разрешить\?/);
+  s.apply(AP[4]);
+  assert.equal(s.get(id).detail, detail, 'уведомление не затирает русскую подпись');
+  s.apply(AP[5]);
+  assert.equal(s.get(id).state, 'thinking');
+  s.apply(AP[6]);
+  assert.equal(s.get(id).state, 'done');
+});
+
 test('архив сохраняется в файл, новые сверху, не больше предела', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'iney-')), 'archive.json');
   const a = new Archive(file, 3);

@@ -314,7 +314,9 @@ class Sessions {
         set('thinking');
         break;
       case 'Notification':
-        if (WAIT_NOTIFICATIONS.has(e.notification_type)) set('waiting', clip(e.message || 'Claude ждёт вас'));
+        // Через ~6 с после запроса разрешения приходит английское уведомление о том же —
+        // если уже ждём ответа, оставляем русскую подпись из PermissionRequest.
+        if (WAIT_NOTIFICATIONS.has(e.notification_type) && !(s.state === 'waiting' && s.detail)) set('waiting', clip(e.message || 'Claude ждёт вас'));
         break;
       case 'PreCompact':
         s.activity = 'Сжимает контекст';
