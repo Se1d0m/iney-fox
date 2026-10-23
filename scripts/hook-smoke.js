@@ -45,10 +45,17 @@ async function main() {
     assert.equal(up.stdout.trim(), '');
     assert.equal(received, payload, `${shell}: событие дошло искажённым: ${received}`);
 
-    const down = await runHook(shell);
-    console.log(`${shell}, Иней выключен: код ${down.status}, ${down.ms} мс, stdout=${JSON.stringify(down.stdout)}`);
-    assert.equal(down.status, 0);
-    assert.equal(down.stdout.trim(), '');
+    const downTimes = [];
+    for (let i = 0; i < 3; i++) {
+      const down = await runHook(shell);
+      console.log(`${shell}, Иней выключен: код ${down.status}, ${down.ms} мс, stdout=${JSON.stringify(down.stdout)}`);
+      assert.equal(down.status, 0);
+      assert.equal(down.stdout.trim(), '');
+      downTimes.push(down.ms);
+    }
+    const downMedian = downTimes.sort((a, b) => a - b)[1];
+    console.log(`${shell}, Н4 при выключенном Инее: медиана ${downMedian} мс`);
+    assert.ok(downMedian < 700, `${shell}: при выключенном Инее хук слишком медленный (${downMedian} мс)`);
 
     // Н4: синхронный хук (Stop, SessionEnd, PermissionRequest) укладывается в 700 мс.
     // Частые события идут в фоне и Claude их не ждёт. Берём медиану трёх запусков с работающим приёмником.

@@ -40,8 +40,11 @@ function settingsPath() {
 // Команда читает событие из stdin байтами (без порчи кириллицы), отправляет Инею
 // и при любой ошибке молча завершается с кодом 0, ничего не печатая:
 // Иней не должен мешать Claude Code, даже если он выключен или сломан.
+// Сначала проверяем порт не дольше 150 мс: к закрытому порту Windows стучится
+// повторно, и без проверки хук при выключенном Инее висел бы ~2,5 с.
 const WIN_COMMAND =
-  "try { $i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); " +
+  `try { $c = New-Object Net.Sockets.TcpClient; if (-not $c.ConnectAsync('127.0.0.1', ${PORT}).Wait(150)) { exit 0 }; $c.Close(); ` +
+  "$i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); " +
   `Invoke-RestMethod -Uri 'http://${MARKER}' -Method Post -ContentType 'application/json; charset=utf-8' ` +
   '-Body $m.ToArray() -TimeoutSec 2 | Out-Null } catch {}; exit 0';
 
