@@ -1,8 +1,8 @@
 {
   "name": "iney-fox",
   "productName": "Iney",
-  "version": "0.1.0",
-  "description": "РРЅРµР№ вЂ” Р±РµР»С‹Р№ Р»РёСЃС‘РЅРѕРє РїРѕРІРµСЂС… РѕРєРѕРЅ, РїРѕРєР°Р·С‹РІР°РµС‚ СЃС‚Р°С‚СѓСЃ Claude Code",
+  "version": "0.0.2",
+  "description": "Иней — белый лисёнок поверх окон, показывает статус Claude Code",
   "main": "src/main.js",
   "author": "Se1d0m",
   "license": "UNLICENSED",
@@ -35,7 +35,7 @@
       "oneClick": true,
       "perMachine": false,
       "artifactName": "Iney-Setup-${version}.exe",
-      "shortcutName": "РРЅРµР№"
+      "shortcutName": "Иней"
     }
   }
 }
