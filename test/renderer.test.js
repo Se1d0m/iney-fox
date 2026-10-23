@@ -52,10 +52,12 @@ function loadWindow(archiveItems = []) {
     querySelectorAll: () => [],
   };
   const iney = {};
-  for (const name of ['onStatus', 'onError', 'onSessions']) iney[name] = (cb) => (handlers[name] = cb);
+  for (const name of ['onStatus', 'onError', 'onSessions', 'onPrefs', 'onShowArchive']) iney[name] = (cb) => (handlers[name] = cb);
+  calls.compact = [];
+  iney.compact = (on) => calls.compact.push(on);
   iney.connect = iney.hide = iney.ready = () => {};
   iney.see = (id) => calls.see.push(id);
-  iney.resize = (h) => calls.resize.push(h);
+  iney.resize = (h, w) => calls.resize.push([h, w]);
   iney.menu = () => calls.menu++;
   iney.archive = async () => archiveItems;
   const context = vm.createContext({ document, window: { iney }, setInterval: () => 0, Date, console });
@@ -118,6 +120,29 @@ test('законченная задача: итог, «за …», щелчок 
   assert.equal(p.time.dataset.since, undefined);
   card.click();
   assert.deepEqual(calls.see, ['cccccccc-3']);
+});
+
+test('компактный вид: одна строка со статусом, узкое окно, кнопка разворачивает', () => {
+  const { els, handlers, calls, document } = loadWindow();
+  handlers.onStatus({ connected: true });
+  const s = new Sessions();
+  const now = Date.now();
+  s.apply({ session_id: 'a', hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Презентация про лис' }, now);
+  s.apply({ session_id: 'a', hook_event_name: 'Stop', last_assistant_message: 'Готово.' }, now + 1000);
+  s.apply({ session_id: 'b', hook_event_name: 'UserPromptSubmit', prompt: 'y', session_title: 'Письмо' }, now + 2000);
+  handlers.onSessions({ overall: s.overall(), list: s.cards(), openCount: 2, archiveCount: 0 });
+  els.compactBtn.click();
+  assert.deepEqual(calls.compact, [true], 'кнопка «–» просит свернуть');
+  handlers.onPrefs({ sound: true, compact: true, autostart: true });
+  assert.equal(document.body.className, 'compact');
+  assert.equal(els.status.textContent, 'Готово · Презентация про лис · ещё 1');
+  assert.equal(els.compactBtn.textContent, '▢');
+  assert.equal(calls.resize[calls.resize.length - 1][1], 270, 'окно сужается');
+  els.compactBtn.click();
+  assert.deepEqual(calls.compact, [true, false], 'кнопка «▢» разворачивает');
+  handlers.onPrefs({ sound: true, compact: false, autostart: true });
+  assert.equal(document.body.className, '');
+  assert.equal(calls.resize[calls.resize.length - 1][1], 340);
 });
 
 test('правый щелчок по окну открывает меню', () => {

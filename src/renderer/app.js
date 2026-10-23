@@ -8,6 +8,8 @@ const ui = globalThis.IneySessions;
 // Окно не должно сильно раздуваться: не больше трёх карточек и трёх записей архива.
 const MAX_CARDS = 3;
 const MAX_ARCHIVE = 3;
+const WIDTH = 340;
+const COMPACT_WIDTH = 270;
 
 const OUTCOMES = {
   done: 'Готово',
@@ -22,6 +24,7 @@ let current = { overall: 'sleeping', list: [], openCount: 0, archiveCount: 0 };
 let view = 'now';
 let archiveItems = [];
 let showAllArchive = false;
+let prefs = { sound: true, compact: false };
 const openEntries = new Set();
 
 function el(tag, cls, text) {
@@ -109,6 +112,18 @@ function archiveEntry(r, i) {
 
 function render() {
   const { overall, list, openCount, archiveCount } = current;
+  const compact = Boolean(prefs.compact);
+  document.body.className = compact ? 'compact' : '';
+  $('compactBtn').textContent = compact ? '▢' : '–';
+  $('compactBtn').title = compact ? 'Развернуть' : 'Свернуть в одну строку';
+  if (compact) {
+    $('status').textContent = connected ? ui.compactLine(list, openCount) : 'Не подключён';
+    $('root').title = list.map((s) => `${s.stateText} · ${s.title}`).join('\n');
+    document.body.dataset.state = overall;
+    fit();
+    return;
+  }
+  $('root').title = '';
   const inArchive = view === 'archive';
   $('heading').textContent = inArchive ? 'Иней · архив' : 'Иней';
   $('status').textContent = !connected
@@ -155,7 +170,7 @@ function render() {
 // Окно подстраивает высоту под содержимое.
 function fit() {
   const root = $('root');
-  if (root && typeof root.offsetHeight === 'number') window.iney.resize(root.offsetHeight + 16);
+  if (root && typeof root.offsetHeight === 'number') window.iney.resize(root.offsetHeight + 16, prefs.compact ? COMPACT_WIDTH : WIDTH);
 }
 
 // Время работы тикает без новых событий.
@@ -192,12 +207,17 @@ window.iney.onShowArchive?.(() => {
   loadArchive();
 });
 
-// Настройки (звук пригодится на этапе 3).
-let prefs = { sound: true };
+// Настройки: компактный вид, звук (пригодится на этапе 3).
 window.iney.onPrefs?.((p) => {
+  const wasCompact = Boolean(prefs.compact);
   prefs = p;
   document.body.dataset.sound = p.sound ? 'on' : 'off';
+  if (p.compact && !wasCompact) view = 'now';
+  render();
 });
+
+// Кнопка «–» / «▢»: свернуть в одну строку и обратно.
+$('compactBtn').addEventListener('click', () => window.iney.compact?.(!prefs.compact));
 
 $('toggleArchive').addEventListener('click', () => {
   view = view === 'archive' ? 'now' : 'archive';

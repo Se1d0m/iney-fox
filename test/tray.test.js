@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { summaryLine, plural } = require('../src/sessions');
+const { summaryLine, plural, compactLine } = require('../src/sessions');
 const { Prefs } = require('../src/prefs');
 
 test('О5: подсказка у значка в трее', () => {
@@ -14,6 +14,17 @@ test('О5: подсказка у значка в трее', () => {
   assert.equal(summaryLine([c('working'), c('waiting')], 2), 'Иней: 2 задачи, 1 ждёт вас');
   assert.equal(summaryLine([c('done'), c('done'), c('working'), c('working'), c('error')], 5), 'Иней: 5 задач, 2 готовы');
   assert.equal(summaryLine([c('done')], 1), 'Иней: 1 задача, 1 готова');
+});
+
+test('строка компактного вида: самое важное состояние и название задачи', () => {
+  const c = (state, stateText, title) => ({ state, stateText, title });
+  assert.equal(compactLine([], 0), 'Спит');
+  assert.equal(compactLine([], 3), 'Всё просмотрено');
+  assert.equal(compactLine([c('working', 'Работает', 'Отчёт')], 1), 'Работает · Отчёт');
+  assert.equal(
+    compactLine([c('working', 'Работает', 'Отчёт'), c('waiting', 'Ждёт вас', 'Письмо'), c('done', 'Готово', 'Слайды')], 3),
+    'Ждёт вас · Письмо · ещё 2',
+  );
 });
 
 test('числа по-русски', () => {
@@ -27,6 +38,8 @@ test('О5: выключатель звука сохраняется между �
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'iney-')), 'prefs.json');
   const p = new Prefs(file);
   assert.equal(p.get('sound'), true, 'по умолчанию звук включён');
+  assert.equal(p.get('compact'), false, 'по умолчанию полный вид');
+  assert.equal(p.get('autostart'), true, 'по умолчанию запуск вместе с Windows');
   p.set('sound', false);
   assert.equal(new Prefs(file).get('sound'), false);
   p.set('sound', 'нет');

@@ -85,6 +85,16 @@
     .more ol { margin: 2px 0 0; padding-left: 18px; }
     .more li.completed { color: var(--muted); }
     .more li.completed::marker { content: '✓ '; }
+    /* Компактный вид: одна строка со статусом. */
+    body.compact .card { padding: 5px 8px; gap: 0; border-radius: 12px; }
+    body.compact header { gap: 6px; }
+    body.compact header img { width: 20px; height: 20px; }
+    body.compact header .name { display: none; }
+    body.compact header .status { color: var(--text); font-size: 12px; font-weight: 600; }
+    body.compact[data-state="waiting"] header .status { color: var(--warn); }
+    body.compact[data-state="done"] header .status { color: var(--ok); }
+    body.compact[data-state="error"] header .status { color: var(--bad); }
+    body.compact #setup, body.compact #error, body.compact #now, body.compact #archiveView, body.compact footer { display: none !important; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -96,6 +106,7 @@
         <div class="name" id="heading">Иней</div>
         <div class="status" id="status">Запускаюсь…</div>
       </div>
+      <button class="close" id="compactBtn" title="Свернуть в одну строку">–</button>
       <button class="close" id="hide" title="Скрыть (вернуть можно из трея)">×</button>
     </header>
     <div id="setup" hidden>

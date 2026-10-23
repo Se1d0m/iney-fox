@@ -17,6 +17,13 @@ test('в верхней половине экрана окно растёт вн
   assert.deepEqual(b, { x: 2190, y: 20, width: 340, height: 452 });
 });
 
+test('компактный вид сужает окно: в правой половине экрана правый край на месте', () => {
+  assert.deepEqual(placeAfterResize({ x: 2220, y: 0, width: 340, height: 300 }, 40, AREA, 270), { x: 2290, y: 0, width: 270, height: 40 });
+  assert.deepEqual(placeAfterResize({ x: 0, y: 1206, width: 340, height: 186 }, 40, AREA, 270), { x: 0, y: 1352, width: 270, height: 40 });
+  // И обратно.
+  assert.deepEqual(placeAfterResize({ x: 2290, y: 0, width: 270, height: 40 }, 300, AREA, 340), { x: 2220, y: 0, width: 340, height: 300 });
+});
+
 test('окно не выходит за края рабочей области', () => {
   assert.equal(placeAfterResize({ x: 2400, y: 1300, width: 340, height: 80 }, 300, AREA).x, 2220);
   assert.equal(placeAfterResize({ x: -50, y: 1300, width: 340, height: 80 }, 300, AREA).x, 0);

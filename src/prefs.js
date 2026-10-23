@@ -2,7 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULTS = { sound: true };
+// compact — окно свёрнуто в одну строку; autostart — запускать вместе с Windows.
+const DEFAULTS = { sound: true, compact: false, autostart: true };
 
 class Prefs {
   constructor(file) {

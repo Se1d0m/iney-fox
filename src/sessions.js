@@ -575,6 +575,14 @@ function summaryLine(cards, openCount = 0) {
   return `Иней: ${parts.join(', ')}`;
 }
 
+// Одна строка для компактного вида: самое важное состояние и чья это задача.
+function compactLine(cards, openCount = 0) {
+  if (!cards.length) return openCount ? 'Всё просмотрено' : 'Спит';
+  const top = [...cards].sort((a, b) => PRIORITY[a.state] - PRIORITY[b.state])[0];
+  const more = cards.length > 1 ? ` · ещё ${cards.length - 1}` : '';
+  return `${top.stateText} · ${top.title}${more}`;
+}
+
 function formatElapsed(ms) {
   const sec = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(sec / 3600);
@@ -599,6 +607,7 @@ const api = {
   activityText,
   projectName,
   summaryLine,
+  compactLine,
   plural,
   formatElapsed,
   eventTime,

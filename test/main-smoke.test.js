@@ -11,6 +11,7 @@ function fakeElectron(userData) {
   const ipc = { handle: {}, on: {} };
   const sent = [];
   const popups = [];
+  const loginItems = [];
   let menu = [];
   let tooltip = '';
   const area = { x: 0, y: 0, width: 2560, height: 1392 };
@@ -58,6 +59,8 @@ function fakeElectron(userData) {
       whenReady: () => Promise.resolve(),
       getPath: () => userData,
       setAppUserModelId: () => {},
+      isPackaged: true,
+      setLoginItemSettings: (o) => loginItems.push(o),
       commandLine: { appendSwitch: () => {} },
     },
     BrowserWindow,
@@ -86,7 +89,7 @@ function fakeElectron(userData) {
     },
     nativeImage: { createFromPath: () => ({}) },
   };
-  return { electron, ipc, sent, popups, BrowserWindow, menu: () => menu, tooltip: () => tooltip };
+  return { electron, ipc, sent, popups, loginItems, BrowserWindow, menu: () => menu, tooltip: () => tooltip };
 }
 
 test('главный процесс запускается, трей и окно работают', async () => {
@@ -143,6 +146,23 @@ test('главный процесс запускается, трей и окно
     fake.ipc.on['iney:resize'](null, 400);
     assert.deepEqual([win.bounds.y, win.bounds.height], [0, 400]);
     assert.deepEqual(await fake.ipc.handle['iney:archive'](), []);
+
+    // Автозапуск: включён при первом запуске, выключается галочкой.
+    assert.equal(fake.loginItems[0].openAtLogin, true);
+    fake.ipc.on['iney:ready']();
+    item('Запускать вместе с Windows').click();
+    assert.equal(fake.loginItems[fake.loginItems.length - 1].openAtLogin, false);
+    item('Запускать вместе с Windows').click();
+    assert.equal(fake.loginItems[fake.loginItems.length - 1].openAtLogin, true);
+
+    // Компактный вид: из меню и кнопкой в окне; окно сужается до одной строки.
+    item('Компактный вид (одна строка)').click();
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'prefs.json'), 'utf8')).compact, true);
+    fake.ipc.on['iney:compact'](null, false);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'prefs.json'), 'utf8')).compact, false);
+    fake.ipc.on['iney:resize'](null, 40, 270);
+    assert.deepEqual([win.bounds.width, win.bounds.height], [270, 40]);
+    fake.ipc.on['iney:resize'](null, 300, 340);
 
     // Правый щелчок по окну открывает то же меню, что в трее (в игре на весь экран трея не видно).
     fake.ipc.on['iney:menu']();

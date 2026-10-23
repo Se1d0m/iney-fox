@@ -5,13 +5,16 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // Окно поменяло высоту. В верхней половине экрана оно растёт вниз (верх на месте),
 // в нижней — вверх (низ на месте). За края рабочей области не выходит.
-function placeAfterResize(b, height, area) {
+// Ширина меняется так же: в правой половине экрана на месте остаётся правый край.
+function placeAfterResize(b, height, area, width = b.width) {
   const topHalf = b.y + b.height / 2 < area.y + area.height / 2;
+  const rightHalf = b.x + b.width / 2 > area.x + area.width / 2;
   const y = topHalf ? b.y : b.y + b.height - height;
+  const x = rightHalf ? b.x + b.width - width : b.x;
   return {
-    x: clamp(b.x, area.x, area.x + area.width - b.width),
+    x: clamp(x, area.x, area.x + Math.max(0, area.width - width)),
     y: clamp(y, area.y, area.y + Math.max(0, area.height - height)),
-    width: b.width,
+    width,
     height,
   };
 }

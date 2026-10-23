@@ -21,7 +21,8 @@ if (!app.requestSingleInstanceLock()) {
 
 const WIDTH = 340;
 const HEIGHT = 120; // начальная высота; дальше окно подстраивается под содержимое
-const MIN_HEIGHT = 80;
+const COMPACT_MIN = 36; // компактный вид — одна строка
+const COMPACT_MIN_W = 200;
 const MAX_HEIGHT = 560;
 
 let win = null;
@@ -71,12 +72,28 @@ function saveBounds() {
 }
 
 // Окно подгоняет высоту под карточки и не выходит за края экрана.
-function resizeTo(height) {
+function resizeTo(height, width = WIDTH) {
   if (!win || win.isDestroyed()) return;
-  const h = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(height)));
+  const h = Math.max(COMPACT_MIN, Math.min(MAX_HEIGHT, Math.round(height)));
+  const w = Math.max(COMPACT_MIN_W, Math.min(WIDTH, Math.round(width)));
   const b = win.getBounds();
-  if (b.height === h) return;
-  win.setBounds(placeAfterResize(b, h, screen.getDisplayMatching(b).workArea));
+  if (b.height === h && b.width === w) return;
+  win.setBounds(placeAfterResize(b, h, screen.getDisplayMatching(b).workArea, w));
+}
+
+// Компактный вид: окно в одну строку со статусом. Кнопка «–» в окне или пункт меню.
+function setCompact(on) {
+  prefs.set('compact', Boolean(on));
+  send('iney:prefs', prefs.all());
+  updateTray();
+}
+
+// Автозапуск вместе с Windows (только у установленного Инея, не при разработке).
+function applyAutostart() {
+  if (!app.isPackaged || typeof app.setLoginItemSettings !== 'function') return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: prefs.get('autostart'), path: process.execPath });
+  } catch {}
 }
 
 function createWindow() {
@@ -154,7 +171,23 @@ function trayTemplate() {
     { label: win?.isVisible() ? 'Скрыть Инея' : 'Показать Инея', click: toggleWindow },
     { label: 'Открыть архив', click: showArchive },
     { label: 'Вернуть окно в угол', click: resetPosition },
+    {
+      label: 'Компактный вид (одна строка)',
+      type: 'checkbox',
+      checked: prefs.get('compact'),
+      click: () => setCompact(!prefs.get('compact')),
+    },
     { type: 'separator' },
+    {
+      label: 'Запускать вместе с Windows',
+      type: 'checkbox',
+      checked: prefs.get('autostart'),
+      click: () => {
+        prefs.set('autostart', !prefs.get('autostart'));
+        applyAutostart();
+        updateTray();
+      },
+    },
     {
       label: 'Звук',
       type: 'checkbox',
@@ -290,6 +323,7 @@ app.whenReady().then(() => {
   hooks.upgrade();
   archive = new Archive(path.join(dataDir(), 'archive.json'));
   prefs = new Prefs(path.join(dataDir(), 'prefs.json'));
+  applyAutostart();
   createWindow();
   createTray();
   startServer();
@@ -302,7 +336,8 @@ app.whenReady().then(() => {
     if (sessions.see(String(id))) sendSessions();
   });
   ipcMain.handle('iney:archive', () => archive.list());
-  ipcMain.on('iney:resize', (_e, height) => resizeTo(Number(height) || HEIGHT));
+  ipcMain.on('iney:resize', (_e, height, width) => resizeTo(Number(height) || HEIGHT, Number(width) || WIDTH));
+  ipcMain.on('iney:compact', (_e, on) => setCompact(on));
   // Правый щелчок по окну — то же меню, что в трее: в игре на весь экран трея не видно.
   ipcMain.on('iney:menu', () => {
     if (win && !win.isDestroyed()) Menu.buildFromTemplate(trayTemplate()).popup({ window: win });
