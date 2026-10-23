@@ -177,7 +177,8 @@ function taskText(prompt) {
   const m = p.match(/\n\s*Task:\s*\n([\s\S]*)$/);
   if (m) return m[1].trim();
   const i = p.indexOf('\n\n');
-  return i >= 0 ? p.slice(i + 2).trim() : p;
+  // Одна вводная без самой задачи (например, обрезанный «last-prompt») — показывать нечего.
+  return i >= 0 ? p.slice(i + 2).trim() : '';
 }
 
 // Название сессии из файла переписки: приложение пишет его туда чуть позже начала задачи.
@@ -310,7 +311,7 @@ class Sessions {
           s.prompt = clip(taskText(prompt), 500);
           if (!s.title) {
             // Временное название из запроса — до настоящего названия сессии.
-            s.title = clip(taskText(prompt), 100);
+            s.title = clip(taskText(prompt) || 'Задача от другой сессии', 100);
             s.titleFromPrompt = true;
           }
           s.plan = null;
@@ -553,8 +554,9 @@ function userText(j) {
   if (j.type !== 'user') return '';
   const c = j.message?.content;
   const parts = typeof c === 'string' ? [c] : Array.isArray(c) ? c.filter((p) => p?.type === 'text').map((p) => p.text) : [];
-  const t = parts.find((x) => typeof x === 'string' && x.trim());
-  return t && !t.trim().startsWith('<') && !t.startsWith(INTERRUPT_MARK) ? t.trim() : '';
+  // Служебные вставки (<system-reminder> и т. п.) бывают первой частью сообщения — ищем настоящую.
+  const t = parts.find((x) => typeof x === 'string' && x.trim() && !x.trim().startsWith('<') && !x.startsWith(INTERRUPT_MARK));
+  return t ? t.trim() : '';
 }
 
 // Иней увидел сессию впервые (запустили посреди работы): достаём из конца файла переписки
@@ -568,7 +570,11 @@ function recoverFromTranscript(lines) {
     } catch {}
   }
   let lastPrompt = -1;
+  let savedPrompt = '';
   parsed.forEach((j, i) => {
+    // Файл переписки бывает больше прочитанного конца, и само сообщение с запросом туда не попадает;
+    // приложение регулярно дописывает «last-prompt» — запасной вариант.
+    if (j.type === 'last-prompt' && typeof j.lastPrompt === 'string') savedPrompt = j.lastPrompt;
     if (j.type === 'custom-title' && j.customTitle) out.title = clip(j.customTitle, 100);
     else if (j.type === 'agent-name' && j.agentName && !out.title) out.title = clip(j.agentName, 100);
     const t = userText(j);
@@ -577,6 +583,8 @@ function recoverFromTranscript(lines) {
       out.prompt = clip(taskText(t), 500);
     }
   });
+  if (!out.prompt && savedPrompt && realPrompt(savedPrompt)) out.prompt = clip(taskText(savedPrompt), 500);
+  if (out.prompt === '…') out.prompt = '';
   // План — только из вызовов после последнего запроса: старый план к текущей задаче не относится.
   for (const j of parsed.slice(lastPrompt + 1)) {
     if (j.type !== 'assistant' || !Array.isArray(j.message?.content)) continue;

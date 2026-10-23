@@ -32,6 +32,7 @@ test('задание от другой сессии: название берёт
   assert.equal(taskText(brief), 'Начни этап 3 проекта «Иней».\nПодробности.');
   assert.equal(taskText('Обычный запрос'), 'Обычный запрос');
   assert.equal(taskText('Background (x):\nвводная\n\nсама задача'), 'сама задача');
+  assert.equal(taskText('Background (from the session that started this one): только вводная, обрезана…'), '');
   const { s } = store();
   s.apply({ session_id: 'n', hook_event_name: 'UserPromptSubmit', prompt: brief }, 0);
   assert.equal(s.get('n').title, 'Начни этап 3 проекта «Иней». Подробности.');
@@ -211,6 +212,9 @@ test('Иней запустили посреди задачи: название,
   s2.recover('q', info);
   assert.equal(s2.get('q').title, 'Свежее название');
   assert.deepEqual(recoverFromTranscript([]), { title: '', prompt: '', plan: null });
+  // Сообщение с запросом не попало в прочитанный конец файла — берём «last-prompt».
+  const onlyTail = ['{"type":"last-prompt","lastPrompt":"Background (from the session that started this one):\\nвводная\\n\\nTask:\\nНачни этап 3","sessionId":"s"}'];
+  assert.equal(recoverFromTranscript(onlyTail).prompt, 'Начни этап 3');
 });
 
 test('С3: журнал приложения — запрос разрешения, уведомление через 6 с, ответ хука через 10 с', () => {
