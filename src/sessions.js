@@ -31,6 +31,8 @@ const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const WAIT_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
 // Инструменты плана: план приложения Claude (вкладка Code) и список задач консольного Claude Code.
 const isPlanTool = (name) => name === 'TodoWrite' || /(^|__)update_plan$/.test(String(name || ''));
+// Итог хода в приложении Claude: он сам закрывает все шаги плана, но не через update_plan.
+const isWrapUp = (name) => /(^|__)wrap_up$/.test(String(name || ''));
 
 function projectName(cwd) {
   if (!cwd) return '?';
@@ -95,6 +97,11 @@ function activityText(tool, input = {}) {
       return 'Задаёт вопрос';
     default:
       if (isPlanTool(tool)) return 'Обновляет план';
+      if (isWrapUp(tool)) return 'Подводит итог';
+      if (tool === 'SendUserFile') return 'Отправляет вам файл';
+      // Служебные инструменты приложения Claude (mcp__ccd_…) и серверы с именем-кодом.
+      if (/^mcp__ccd_/.test(tool || '')) return 'Работает в приложении Claude';
+      if (/^mcp__[0-9a-f]{8}-/.test(tool || '')) return 'Работает с внешним сервисом';
       if (/^mcp__/.test(tool || '')) return `Работает с ${String(tool).split('__')[1] || 'сервисом'}`;
       return tool ? `Инструмент ${tool}` : '';
   }
@@ -290,6 +297,7 @@ class Sessions {
       case 'PreToolUse':
         if (e.tool_use_id) s.runningTools.add(e.tool_use_id);
         if (isPlanTool(e.tool_name)) s.plan = nextPlan(s.plan, e.tool_name, e.tool_input);
+        if (isWrapUp(e.tool_name) && s.plan) s.plan = s.plan.map((t) => ({ ...t, status: 'completed' }));
         s.activity = activityText(e.tool_name, e.tool_input);
         if (QUESTION_TOOLS.has(e.tool_name)) set('waiting', questionText(e));
         else if (SEARCH_TOOLS.has(e.tool_name)) set('searching');
@@ -462,6 +470,9 @@ class Sessions {
           // Строка о ходе работы: вопрос, итог, шаг плана или текущее действие.
           progress: s.state === 'waiting' ? s.detail : !running && s.result ? s.result : step ? `Шаг ${step.index} из ${step.total}: ${step.text}` : s.activity || STATES[s.state],
           activity: s.activity,
+          // Вторая строка под шагом плана: что Claude делает прямо сейчас — чтобы карточка
+          // не выглядела застывшей, пока шаг плана долго не меняется.
+          now: running && step && s.state !== 'waiting' && s.activity ? s.activity : '',
           detail: s.detail,
           result: s.result,
           lastEvent: s.lastEvent,

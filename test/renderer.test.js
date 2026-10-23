@@ -75,8 +75,15 @@ function loadWindow(archiveItems = []) {
 
 const payload = (s) => ({ overall: s.overall(), list: s.cards(), openCount: s.size, archiveCount: 0 });
 const parts = (card) => {
-  const [top, title, progress, meta] = card.children;
-  return { project: top.children[0].textContent, state: top.children[1].textContent, title: title.textContent, progress: progress.textContent, time: meta.lastChild };
+  const [top, title, progress, now, meta] = card.children;
+  return {
+    project: top.children[0].textContent,
+    state: top.children[1].textContent,
+    title: title.textContent,
+    progress: progress.textContent,
+    now: now.hidden ? '' : now.textContent,
+    time: meta.lastChild,
+  };
 };
 
 test('окно загружается и показывает понятные карточки задач', () => {
@@ -101,6 +108,8 @@ test('окно загружается и показывает понятные �
   assert.equal(pres.title, 'Презентация про лис');
   assert.equal(pres.state, 'Работает');
   assert.equal(pres.progress, 'Шаг 2 из 3: Нарисовать слайды');
+  assert.equal(pres.now, 'Обновляет план', 'под шагом — текущее действие');
+  assert.equal(wait.now, '', 'у ждущей задачи второй строки нет');
   assert.ok(calls.resize.length > 0, 'окно подгоняет высоту');
 });
 

@@ -62,6 +62,11 @@ test('карточка показывает шаг плана, а без пла�
   s.apply({ session_id: 'a', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'C:\\p\\src\\main.js' } }, 4);
   assert.equal(s.cards(5)[0].progress, 'Шаг 1 из 2: Найти ошибку');
   assert.equal(s.cards(5)[0].activity, 'Правит main.js');
+  assert.equal(s.cards(5)[0].now, 'Правит main.js', 'шаг долго не меняется, но видно, что идёт работа');
+  // Итог хода в приложении закрывает все шаги плана.
+  s.apply({ session_id: 'a', hook_event_name: 'PreToolUse', tool_name: 'mcp__ccd_turn__wrap_up', tool_input: { recap: 'x' } }, 5);
+  assert.equal(s.cards(5)[0].step.done, 2);
+  assert.equal(s.cards(5)[0].now, 'Подводит итог');
   // Новый запрос — старый план больше не показываем.
   s.apply({ session_id: 'a', hook_event_name: 'UserPromptSubmit', prompt: 'Теперь другое' }, 6);
   assert.equal(s.cards(7)[0].step, null);
@@ -74,6 +79,9 @@ test('понятные действия по-русски', () => {
   assert.equal(activityText('PowerShell', {}), 'Выполняет команду');
   assert.equal(activityText('Agent', { description: 'Найти примеры' }), 'Помощник: Найти примеры');
   assert.equal(activityText('mcp__github__create_issue', {}), 'Работает с github');
+  assert.equal(activityText('mcp__ccd_directory__change_directory', {}), 'Работает в приложении Claude');
+  assert.equal(activityText('mcp__5e74ec9d-d4c3-46ea-9b5c-17d756341138__firecrawl_search', {}), 'Работает с внешним сервисом');
+  assert.equal(activityText('SendUserFile', {}), 'Отправляет вам файл');
   assert.equal(activityText('Grep', { pattern: 'x' }), 'Ищет в файлах');
 });
 

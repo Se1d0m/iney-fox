@@ -56,6 +56,9 @@ function sessionCard(s) {
   top.append(el('span', 'project', s.project), el('span', 'state', s.stateText));
   const title = el('div', 'title', s.title);
   const progress = el('div', 'progress', s.progress);
+  // Под шагом плана — что происходит прямо сейчас.
+  const now = el('div', 'now', s.now || '');
+  now.hidden = !s.now;
 
   const meta = el('div', 'meta');
   if (s.step && s.running) {
@@ -73,7 +76,7 @@ function sessionCard(s) {
   meta.append(time);
 
   card.title = [s.prompt && `Запрос: ${s.prompt}`, s.cwd, `ID ${s.shortId}`].filter(Boolean).join('\n');
-  card.append(top, title, progress, meta);
+  card.append(top, title, progress, now, meta);
   if (finished) card.addEventListener('click', () => window.iney.see(s.id));
   return card;
 }
