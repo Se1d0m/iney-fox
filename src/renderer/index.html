@@ -35,9 +35,18 @@
       padding: 6px 10px; font-weight: 600;
     }
     .notice { color: var(--warn); font-size: 12px; }
-    ul { list-style: none; margin: 0; padding: 0; font-size: 12px; overflow: hidden; }
-    li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-    li b { color: var(--text); font-weight: 500; }
+    #sessions { display: flex; flex-direction: column; gap: 4px; overflow: hidden; min-height: 0; }
+    .session { background: rgba(255,255,255,0.05); border-radius: 8px; padding: 4px 8px; border-left: 3px solid var(--muted); }
+    .session.waiting { border-left-color: var(--warn); }
+    .session.done { border-left-color: #7ed49a; }
+    .session.error { border-left-color: #f07a7a; }
+    .session.working, .session.searching, .session.thinking, .session.accepted { border-left-color: var(--accent); }
+    .row, .meta { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+    .project { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+    .state { color: var(--accent); flex: none; }
+    .waiting .state { color: var(--warn); }
+    .detail, .meta, .more { font-size: 11px; color: var(--muted); }
+    .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -56,8 +65,9 @@
       <button class="connect" id="connect">Подключить</button>
     </div>
     <div class="notice" id="error" hidden></div>
-    <ul id="events"></ul>
+    <div id="sessions"></div>
   </div>
+  <script src="../sessions.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

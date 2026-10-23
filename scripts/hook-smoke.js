@@ -49,6 +49,17 @@ async function main() {
     console.log(`${shell}, Иней выключен: код ${down.status}, ${down.ms} мс, stdout=${JSON.stringify(down.stdout)}`);
     assert.equal(down.status, 0);
     assert.equal(down.stdout.trim(), '');
+
+    // Н4: синхронный хук (Stop, SessionEnd, PermissionRequest) укладывается в 700 мс.
+    // Частые события идут в фоне и Claude их не ждёт. Берём медиану трёх запусков с работающим приёмником.
+    const timing = http.createServer((req, res) => req.on('data', () => {}).on('end', () => res.writeHead(204).end()));
+    await new Promise((ok) => timing.listen(hooks.PORT, '127.0.0.1', ok));
+    const times = [];
+    for (let i = 0; i < 3; i++) times.push((await runHook(shell)).ms);
+    await new Promise((ok) => timing.close(ok));
+    const median = times.sort((a, b) => a - b)[1];
+    console.log(`${shell}, Н4: запуски ${times.join(', ')} мс, медиана ${median} мс`);
+    assert.ok(median < 700, `${shell}: хук слишком медленный (${median} мс)`);
   }
   console.log('Хук работает в обоих PowerShell');
 }

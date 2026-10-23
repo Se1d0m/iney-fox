@@ -9,16 +9,25 @@ const PORT = 47321;
 const MARKER = `127.0.0.1:${PORT}/iney/event`;
 
 // События, на которые подписываемся. Для событий инструментов нужен matcher.
-const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PermissionRequest'];
+const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied'];
 const OTHER_EVENTS = [
   'SessionStart',
   'SessionEnd',
   'UserPromptSubmit',
   'Notification',
   'Stop',
+  'StopFailure',
   'SubagentStop',
   'PreCompact',
 ];
+
+// Эти события Claude Code ждёт синхронно. Остальные идут в фоне ("async": true):
+// Claude не ждёт запуска PowerShell (~250 мс), задержка падает до ~4 мс на хук.
+// PermissionRequest — чтобы на этапе 4 Иней мог ответить «Разрешить / Отклонить».
+// Stop, StopFailure, SessionEnd — редкие и важные: фоновый хук при выходе из сессии
+// может не успеть (так теряется Stop в `claude -p`).
+const SYNC_EVENTS = new Set(['PermissionRequest', 'Stop', 'StopFailure', 'SessionEnd']);
+const ALL_EVENTS = [...TOOL_EVENTS, ...OTHER_EVENTS];
 
 // INEY_CLAUDE_SETTINGS — для тестов: подключать Инея к отдельному файлу настроек,
 // не трогая рабочие настройки пользователя.
@@ -39,13 +48,17 @@ const WIN_COMMAND =
 const POSIX_COMMAND =
   `curl -s -o /dev/null -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- 'http://${MARKER}' || true`;
 
-function hookEntry(platform = process.platform) {
-  if (platform === 'win32') return { type: 'command', shell: 'powershell', command: WIN_COMMAND, timeout: 5 };
-  return { type: 'command', command: POSIX_COMMAND, timeout: 5 };
+function hookEntry(event, platform = process.platform) {
+  const entry =
+    platform === 'win32'
+      ? { type: 'command', shell: 'powershell', command: WIN_COMMAND, timeout: 5 }
+      : { type: 'command', command: POSIX_COMMAND, timeout: 5 };
+  if (!SYNC_EVENTS.has(event)) entry.async = true;
+  return entry;
 }
 
 function hookCommand(platform = process.platform) {
-  return hookEntry(platform).command;
+  return hookEntry('Stop', platform).command;
 }
 
 function isOurs(group) {
@@ -68,12 +81,11 @@ function removeHooks(settings) {
 function addHooks(settings, platform = process.platform) {
   const out = removeHooks(settings);
   const hooks = { ...(out.hooks || {}) };
-  const entry = hookEntry(platform);
   for (const event of TOOL_EVENTS) {
-    hooks[event] = [...(hooks[event] || []), { matcher: '*', hooks: [entry] }];
+    hooks[event] = [...(hooks[event] || []), { matcher: '*', hooks: [hookEntry(event, platform)] }];
   }
   for (const event of OTHER_EVENTS) {
-    hooks[event] = [...(hooks[event] || []), { hooks: [entry] }];
+    hooks[event] = [...(hooks[event] || []), { hooks: [hookEntry(event, platform)] }];
   }
   out.hooks = hooks;
   return out;
@@ -86,18 +98,19 @@ function isInstalled(settings) {
 // Хуки стоят, но от старой версии Инея (например, curl под Git Bash).
 function isOutdated(settings, platform = process.platform) {
   if (!isInstalled(settings)) return false;
-  const current = JSON.stringify(hookEntry(platform));
-  let count = 0;
-  for (const groups of Object.values(settings.hooks)) {
+  const seen = new Set();
+  for (const [event, groups] of Object.entries(settings.hooks)) {
     if (!Array.isArray(groups)) continue;
     for (const group of groups.filter(isOurs)) {
+      if (!ALL_EVENTS.includes(event) || seen.has(event)) return true;
+      const current = JSON.stringify(hookEntry(event, platform));
       for (const h of group.hooks) {
         if (JSON.stringify(h) !== current) return true;
-        count++;
       }
+      seen.add(event);
     }
   }
-  return count !== TOOL_EVENTS.length + OTHER_EVENTS.length;
+  return seen.size !== ALL_EVENTS.length;
 }
 
 // Вызывается при запуске: тихо обновляет хуки старой версии.
@@ -148,6 +161,8 @@ function installed(file = settingsPath()) {
 module.exports = {
   PORT,
   MARKER,
+  ALL_EVENTS,
+  SYNC_EVENTS,
   settingsPath,
   hookCommand,
   hookEntry,

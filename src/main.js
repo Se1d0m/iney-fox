@@ -3,6 +3,11 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const hooks = require('./hooks');
+const { Sessions } = require('./sessions');
+
+// Тайм-аут карточки без событий, минуты. INEY_SESSION_TIMEOUT_MIN — для проверок.
+const SESSION_TIMEOUT_MIN = Number(process.env.INEY_SESSION_TIMEOUT_MIN) || 10;
+const sessions = new Sessions({ timeoutMs: SESSION_TIMEOUT_MIN * 60 * 1000 });
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -117,6 +122,18 @@ function send(channel, payload) {
 
 function sendStatus() {
   send('iney:status', { connected: hooks.installed(), settingsPath: hooks.settingsPath() });
+  sendSessions();
+}
+
+function sendSessions() {
+  send('iney:sessions', { overall: sessions.overall(), list: sessions.list() });
+}
+
+// Карточки сессий без событий убираем по тайм-ауту (условие С4).
+function startSweeper() {
+  setInterval(() => {
+    if (sessions.sweep(Date.now()).length) sendSessions();
+  }, 15 * 1000).unref();
 }
 
 // Хук Claude Code присылает сюда JSON события. Отвечаем пустым телом:
@@ -144,6 +161,7 @@ function startServer() {
       const record = { received_at: new Date().toISOString(), ...event };
       fs.appendFile(logFile(), JSON.stringify(record) + '\n', () => {});
       send('iney:event', record);
+      if (sessions.apply(record, Date.now())) sendSessions();
     });
   });
   server.on('error', (err) => {
@@ -161,6 +179,7 @@ app.whenReady().then(() => {
   createWindow();
   createTray();
   startServer();
+  startSweeper();
   ipcMain.handle('iney:connect', () => setConnected(true));
   ipcMain.handle('iney:hide', () => toggleWindow());
   ipcMain.on('iney:ready', sendStatus);

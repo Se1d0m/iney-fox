@@ -1,38 +1,61 @@
-// Этап 0: показываем последние события от Claude Code текстом.
-// Настоящие состояния и лисёнок появятся на этапах 1–3.
+// Этап 1: карточки сессий текстом. Лисёнок и анимации появятся на этапах 2–3.
 
 const $ = (id) => document.getElementById(id);
-const MAX_EVENTS = 5;
+const { STATES, formatElapsed } = globalThis.IneySessions;
+const MAX_CARDS = 3;
 
-function projectName(cwd) {
-  if (!cwd) return '?';
-  const parts = String(cwd).split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || cwd;
+let connected = false;
+let current = { overall: 'sleeping', list: [] };
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
 }
 
-function describe(e) {
-  const name = e.hook_event_name || 'событие';
-  return e.tool_name ? `${name} · ${e.tool_name}` : name;
+function render() {
+  const { overall, list } = current;
+  $('status').textContent = !connected
+    ? 'Не подключён'
+    : list.length
+      ? STATES[overall]
+      : 'Спит, жду сессий Claude Code';
+  document.body.dataset.state = overall;
+
+  const box = $('sessions');
+  box.replaceChildren();
+  for (const s of list.slice(0, MAX_CARDS)) {
+    const card = el('div', `session ${s.state}`);
+    card.dataset.id = s.id;
+    const top = el('div', 'row');
+    top.append(el('span', 'project', s.project), el('span', 'state', s.stateText));
+    const detail = el('div', 'detail', s.detail || s.lastEvent);
+    const meta = el('div', 'meta');
+    const since = s.taskStartedAt ?? s.startedAt;
+    meta.append(el('span', '', `ID ${s.shortId}`), el('span', 'elapsed', formatElapsed(Date.now() - since)));
+    meta.lastChild.dataset.since = since;
+    card.title = `${s.cwd}\n${s.lastEvent}`;
+    card.append(top, detail, meta);
+    box.append(card);
+  }
+  if (list.length > MAX_CARDS) box.append(el('div', 'more', `и ещё ${list.length - MAX_CARDS}`));
 }
 
-function time(iso) {
-  return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
+// Время работы тикает без новых событий.
+setInterval(() => {
+  for (const n of document.querySelectorAll('.elapsed')) n.textContent = formatElapsed(Date.now() - Number(n.dataset.since));
+}, 1000);
 
-window.iney.onStatus(({ connected }) => {
+window.iney.onStatus((st) => {
+  connected = st.connected;
   $('setup').hidden = connected;
-  $('status').textContent = connected ? 'Подключён, жду событий' : 'Не подключён';
+  render();
 });
 
-window.iney.onEvent((e) => {
-  $('status').textContent = `${projectName(e.cwd)}: ${describe(e)}`;
-  const li = document.createElement('li');
-  li.innerHTML = '<b></b> ';
-  li.firstChild.textContent = time(e.received_at);
-  li.append(`${projectName(e.cwd)} — ${describe(e)}`);
-  const list = $('events');
-  list.prepend(li);
-  while (list.children.length > MAX_EVENTS) list.lastChild.remove();
+window.iney.onSessions((data) => {
+  current = data;
+  render();
 });
 
 window.iney.onError((msg) => {

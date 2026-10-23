@@ -43,6 +43,42 @@ test('install и uninstall работают с файлом и делают ре
   assert.equal(fs.readdirSync(dir).filter((f) => f.includes('iney-backup')).length, 2);
 });
 
+test('Н6: повреждённый settings.json не трогаем и сообщаем об ошибке', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iney-'));
+  const file = path.join(dir, 'settings.json');
+  const broken = '{ "hooks": { "Stop": [ ';
+  fs.writeFileSync(file, broken);
+  assert.throws(() => hooks.install(file));
+  assert.throws(() => hooks.uninstall(file));
+  assert.equal(hooks.upgrade(file), false);
+  assert.equal(hooks.installed(file), false);
+  assert.equal(fs.readFileSync(file, 'utf8'), broken);
+  assert.deepEqual(fs.readdirSync(dir), ['settings.json']);
+});
+
+test('Н4: частые события идут в фоне, важные — синхронно', () => {
+  const s = hooks.addHooks({}, 'win32');
+  for (const ev of ['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'Notification', 'SessionStart']) {
+    assert.equal(s.hooks[ev][0].hooks[0].async, true, `${ev} в фоне`);
+  }
+  for (const ev of ['PermissionRequest', 'Stop', 'StopFailure', 'SessionEnd']) {
+    assert.equal(s.hooks[ev][0].hooks[0].async, undefined, `${ev} синхронно`);
+  }
+  assert.deepEqual(Object.keys(s.hooks).sort(), [...hooks.ALL_EVENTS].sort());
+});
+
+test('Н7: хуки версии 0.0.2 (все синхронные) обновляются до новой схемы', () => {
+  const v002 = { type: 'command', shell: 'powershell', command: hooks.hookCommand('win32'), timeout: 5 };
+  const events = ['PreToolUse', 'PostToolUse', 'PermissionRequest', 'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'Notification', 'Stop', 'SubagentStop', 'PreCompact'];
+  const old = { hooks: {} };
+  for (const ev of events) old.hooks[ev] = [{ ...(ev.includes('Tool') || ev === 'PermissionRequest' ? { matcher: '*' } : {}), hooks: [v002] }];
+  old.hooks.Stop.unshift({ hooks: [foreign] });
+  assert.ok(hooks.isOutdated(old, 'win32'));
+  const fresh = hooks.addHooks(old, 'win32');
+  assert.ok(!hooks.isOutdated(fresh, 'win32'));
+  assert.deepEqual(fresh.hooks.Stop[0].hooks[0], foreign);
+});
+
 test('хуки старой версии считаются устаревшими и обновляются', () => {
   const old = { type: 'command', command: 'curl.exe --data-binary @- http://127.0.0.1:47321/iney/event' };
   const settings = { hooks: { Stop: [{ hooks: [old] }, { hooks: [foreign] }] } };
