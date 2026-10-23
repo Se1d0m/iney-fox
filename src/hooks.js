@@ -20,7 +20,10 @@ const OTHER_EVENTS = [
   'PreCompact',
 ];
 
+// INEY_CLAUDE_SETTINGS — для тестов: подключать Инея к отдельному файлу настроек,
+// не трогая рабочие настройки пользователя.
 function settingsPath() {
+  if (process.env.INEY_CLAUDE_SETTINGS) return process.env.INEY_CLAUDE_SETTINGS;
   return path.join(os.homedir(), '.claude', 'settings.json');
 }
 
