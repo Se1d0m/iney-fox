@@ -203,7 +203,8 @@ test('С1: «Стоп» в приложении не присылает собы
   assert.ok(store.interrupt(QI_ID, at));
   const s = store.list(at + 10 * MIN)[0];
   assert.equal(s.state, 'error');
-  assert.equal(s.detail, 'Прервано');
+  assert.equal(s.stateText, 'Прервано');
+  assert.equal(s.detail, 'Вы нажали «Стоп»');
   assert.equal(s.running, false);
   assert.equal(s.elapsedMs, at - eventTime(last));
   assert.deepEqual(store.activeTranscripts(), [], 'больше не проверяем');

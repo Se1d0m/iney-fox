@@ -122,6 +122,7 @@ class Sessions {
     const set = (state, detail = '') => {
       s.state = state;
       s.detail = detail;
+      s.interrupted = false;
     };
 
     switch (name) {
@@ -201,7 +202,8 @@ class Sessions {
     if (!s || !ACTIVE.has(s.state)) return false;
     this.finishTask(s, at, s.promptId);
     s.state = 'error';
-    s.detail = 'Прервано';
+    s.interrupted = true;
+    s.detail = 'Вы нажали «Стоп»';
     s.lastEvent = 'Прервано';
     s.lastEventAt = Math.max(s.lastEventAt, at);
     return true;
@@ -230,7 +232,8 @@ class Sessions {
         cwd: s.cwd,
         project: s.project,
         state: s.state,
-        stateText: STATES[s.state],
+        // Прерывание — то же состояние «ошибка» для лисёнка, но подпись честнее.
+        stateText: s.interrupted ? 'Прервано' : STATES[s.state],
         detail: s.detail,
         lastEvent: s.lastEvent,
         lastEventAt: s.lastEventAt,
