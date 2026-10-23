@@ -144,7 +144,7 @@ test('компактный вид: одна строка со статусом, 
   assert.deepEqual(calls.compact, [true], 'кнопка «–» просит свернуть');
   handlers.onPrefs({ sound: true, compact: true, autostart: true });
   assert.equal(document.body.className, 'compact');
-  assert.equal(els.status.textContent, 'Готово · Презентация про лис · ещё 1');
+  assert.equal(els.status.textContent, 'Принял задачу · Письмо · ещё 1', 'текущая задача, а не «готово» прошлой');
   assert.equal(els.compactBtn.textContent, '▢');
   assert.equal(calls.resize[calls.resize.length - 1][1], 270, 'окно сужается');
   els.compactBtn.click();

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { Sessions, nextPlan, planStep, summarize, activityText, findInterrupt, eventTime, recoverFromTranscript } = require('../src/sessions');
+const { Sessions, nextPlan, planStep, summarize, activityText, findInterrupt, eventTime, recoverFromTranscript, transcriptTitle, taskText, compactLine } = require('../src/sessions');
 const { Archive } = require('../src/archive');
 
 const fixture = (name) =>
@@ -24,6 +24,44 @@ test('название задачи: из названия сессии прил
   assert.equal(s.get('a').prompt, 'дальше');
   s.apply({ session_id: 'a', hook_event_name: 'UserPromptSubmit', prompt: '<task-notification>готово</task-notification>' }, 2);
   assert.equal(s.get('a').prompt, 'дальше', 'служебное сообщение не подменяет запрос');
+});
+
+test('задание от другой сессии: название берётся из задачи, а не из служебной вводной', () => {
+  const brief =
+    'Background (from the session that started this one):\nПользователь не разработчик, пишет по-русски.\n\nTask:\nНачни этап 3 проекта «Иней».\nПодробности.';
+  assert.equal(taskText(brief), 'Начни этап 3 проекта «Иней».\nПодробности.');
+  assert.equal(taskText('Обычный запрос'), 'Обычный запрос');
+  assert.equal(taskText('Background (x):\nвводная\n\nсама задача'), 'сама задача');
+  const { s } = store();
+  s.apply({ session_id: 'n', hook_event_name: 'UserPromptSubmit', prompt: brief }, 0);
+  assert.equal(s.get('n').title, 'Начни этап 3 проекта «Иней». Подробности.');
+  assert.match(s.get('n').prompt, /^Начни этап 3/);
+  // Приложение дописало название в файл переписки — Иней его подхватывает.
+  const lines = [
+    '{"type":"user","message":{"role":"user","content":"x"}}',
+    '{"type":"agent-name","agentName":"Иней: этап 3 — лисёнок","sessionId":"n"}',
+    '{"type":"custom-title","customTitle":"Иней: этап 3 — лисёнок (SVG)","sessionId":"n"}',
+  ];
+  assert.equal(transcriptTitle(lines), 'Иней: этап 3 — лисёнок (SVG)');
+  assert.ok(s.refreshTitle('n', lines));
+  assert.equal(s.get('n').title, 'Иней: этап 3 — лисёнок (SVG)');
+  assert.equal(s.refreshTitle('n', lines), false, 'второй раз ничего не меняет');
+  // Название из события приложения главнее; файл переписки его не перебивает.
+  s.apply({ session_id: 'n', hook_event_name: 'UserPromptSubmit', prompt: 'дальше', session_title: 'Свежее название' }, 1);
+  assert.equal(s.refreshTitle('n', lines), false);
+  assert.equal(s.get('n').title, 'Свежее название');
+});
+
+test('заголовок и компактная строка показывают текущее: работа важнее «готово» прошлой задачи', () => {
+  const { s } = store();
+  s.apply({ session_id: 'old', hook_event_name: 'UserPromptSubmit', prompt: 'прошлая', session_title: 'Прошлая задача' }, 0);
+  s.apply({ session_id: 'old', hook_event_name: 'Stop', last_assistant_message: 'Готово.' }, 1);
+  s.apply({ session_id: 'cur', hook_event_name: 'UserPromptSubmit', prompt: 'текущая', session_title: 'Текущая задача' }, 2);
+  s.apply({ session_id: 'cur', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'a.js' } }, 3);
+  assert.equal(s.overall(), 'working');
+  assert.equal(compactLine(s.cards(4), s.size), 'Работает · Текущая задача · ещё 1');
+  s.apply({ session_id: 'old', hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, 5);
+  assert.equal(s.overall(), 'waiting', '«ждёт вас» по-прежнему главнее всего');
 });
 
 test('план приложения Claude: список, «следующий шаг», отметки по номерам', () => {

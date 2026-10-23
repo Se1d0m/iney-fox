@@ -269,7 +269,10 @@ function startSweeper() {
   setInterval(() => {
     let changed = false;
     for (const t of sessions.activeTranscripts()) {
-      const at = findInterrupt(readTailLines(t.path), t.since);
+      const lines = readTailLines(t.path);
+      // Настоящее название сессии приложение пишет в файл переписки чуть позже начала задачи.
+      if (sessions.refreshTitle(t.id, lines)) changed = true;
+      const at = findInterrupt(lines, t.since);
       if (at != null && sessions.interrupt(t.id, at)) {
         changed = true;
         fs.appendFile(logFile(), JSON.stringify({ received_at: new Date().toISOString(), session_id: t.id, hook_event_name: 'IneyInterruptDetected' }) + '\n', () => {});

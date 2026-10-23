@@ -21,7 +21,9 @@ const STATES = {
 };
 
 // Чем меньше число, тем важнее: Иней показывает самое важное состояние.
-const PRIORITY = { waiting: 0, done: 1, error: 2, working: 3, searching: 3, thinking: 3, accepted: 3, idle: 4 };
+// Пользователь хочет видеть то, что происходит сейчас: «ждёт вас», потом идущая работа,
+// и только потом законченное («готово» прошлой задачи не должно заслонять текущую).
+const PRIORITY = { waiting: 0, working: 1, searching: 1, thinking: 1, accepted: 1, done: 2, error: 3, idle: 4 };
 
 // Состояния, в которых задача ещё идёт.
 const ACTIVE = new Set(['accepted', 'thinking', 'searching', 'working', 'waiting']);
@@ -167,6 +169,31 @@ function summarize(message, max = 160) {
 // Настоящий запрос пользователя, а не служебное сообщение (<task-notification>, <system-reminder>).
 const realPrompt = (p) => (typeof p === 'string' && p.trim() && !p.trim().startsWith('<') ? p.trim() : '');
 
+// Задание, которое одна сессия передала другой, начинается со служебной вводной
+// «Background (from the session that started this one): …», а сама задача — после «Task:».
+function taskText(prompt) {
+  const p = String(prompt || '');
+  if (!/^Background \(/.test(p)) return p;
+  const m = p.match(/\n\s*Task:\s*\n([\s\S]*)$/);
+  if (m) return m[1].trim();
+  const i = p.indexOf('\n\n');
+  return i >= 0 ? p.slice(i + 2).trim() : p;
+}
+
+// Название сессии из файла переписки: приложение пишет его туда чуть позже начала задачи.
+function transcriptTitle(lines) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (!l.includes('"custom-title"') && !l.includes('"agent-name"')) continue;
+    try {
+      const j = JSON.parse(l);
+      const t = j.type === 'custom-title' ? j.customTitle : j.type === 'agent-name' ? j.agentName : '';
+      if (t && String(t).trim()) return clip(t, 100);
+    } catch {}
+  }
+  return '';
+}
+
 function eventTime(e, fallback) {
   const t = Date.parse(e?.received_at);
   return Number.isFinite(t) ? t : fallback ?? Date.now();
@@ -240,7 +267,10 @@ class Sessions {
     }
     if (e.transcript_path) s.transcriptPath = e.transcript_path;
     // Название сессии придумывает приложение Claude, оно точнее всего описывает задачу.
-    if (typeof e.session_title === 'string' && e.session_title.trim()) s.title = clip(e.session_title, 100);
+    if (typeof e.session_title === 'string' && e.session_title.trim()) {
+      s.title = clip(e.session_title, 100);
+      s.titleFromPrompt = false;
+    }
     s.lastEventAt = Math.max(s.lastEventAt, now);
     s.lastEvent = e.tool_name ? `${name} · ${e.tool_name}` : name;
 
@@ -277,8 +307,12 @@ class Sessions {
         const prompt = realPrompt(e.prompt);
         if (prompt) {
           // Новая задача от вас: старый план и итог больше не относятся к делу.
-          s.prompt = clip(prompt, 500);
-          if (!s.title) s.title = clip(prompt, 100);
+          s.prompt = clip(taskText(prompt), 500);
+          if (!s.title) {
+            // Временное название из запроса — до настоящего названия сессии.
+            s.title = clip(taskText(prompt), 100);
+            s.titleFromPrompt = true;
+          }
           s.plan = null;
         }
         s.promptId = e.prompt_id || null;
@@ -410,10 +444,21 @@ class Sessions {
     if (!s || s.recovered) return false;
     s.recovered = true;
     let changed = false;
-    if (info?.title && !s.title) (s.title = info.title), (changed = true);
+    if (info?.title && (!s.title || s.titleFromPrompt)) (s.title = info.title), (s.titleFromPrompt = false), (changed = true);
     if (info?.prompt && !s.prompt) (s.prompt = info.prompt), (changed = true);
     if (info?.plan && !s.plan && s.taskEndedAt == null) (s.plan = info.plan), (changed = true);
     return changed;
+  }
+
+  // Пока название взято из запроса, ищем настоящее в конце файла переписки.
+  refreshTitle(id, lines) {
+    const s = this.map.get(id);
+    if (!s || (s.title && !s.titleFromPrompt)) return false;
+    const t = transcriptTitle(lines);
+    if (!t || t === s.title) return false;
+    s.title = t;
+    s.titleFromPrompt = false;
+    return true;
   }
 
   // Вы посмотрели законченную задачу: карточка уходит из окна (запись уже в архиве).
@@ -529,7 +574,7 @@ function recoverFromTranscript(lines) {
     const t = userText(j);
     if (t) {
       lastPrompt = i;
-      out.prompt = clip(t, 500);
+      out.prompt = clip(taskText(t), 500);
     }
   });
   // План — только из вызовов после последнего запроса: старый план к текущей задаче не относится.
@@ -612,6 +657,8 @@ const api = {
   DEFAULT_BUSY_TIMEOUT_MS,
   findInterrupt,
   recoverFromTranscript,
+  transcriptTitle,
+  taskText,
   nextPlan,
   planStep,
   summarize,
