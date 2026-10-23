@@ -5,7 +5,9 @@
 // берём их через IneySessions, не объявляя повторно.
 const $ = (id) => document.getElementById(id);
 const ui = globalThis.IneySessions;
-const MAX_CARDS = 4;
+// Окно не должно сильно раздуваться: не больше трёх карточек и трёх записей архива.
+const MAX_CARDS = 3;
+const MAX_ARCHIVE = 3;
 
 const OUTCOMES = {
   done: 'Готово',
@@ -19,6 +21,7 @@ let connected = false;
 let current = { overall: 'sleeping', list: [], openCount: 0, archiveCount: 0 };
 let view = 'now';
 let archiveItems = [];
+let showAllArchive = false;
 const openEntries = new Set();
 
 function el(tag, cls, text) {
@@ -130,7 +133,18 @@ function render() {
     $('toggleArchive').textContent = archiveCount ? `Архив · ${archiveCount}` : 'Архив';
     $('footInfo').textContent = openCount ? `Открыто сессий: ${openCount}` : '';
   } else {
-    $('archive').replaceChildren(...archiveItems.map(archiveEntry));
+    const shown = showAllArchive ? archiveItems : archiveItems.slice(0, MAX_ARCHIVE);
+    const box = $('archive');
+    box.replaceChildren(...shown.map(archiveEntry));
+    const rest = archiveItems.length - shown.length;
+    if (rest > 0) {
+      const more = el('button', 'link', `Ещё ${rest}`);
+      more.addEventListener('click', () => {
+        showAllArchive = true;
+        render();
+      });
+      box.append(more);
+    }
     $('archiveEmpty').hidden = archiveItems.length > 0;
     $('toggleArchive').textContent = '← К задачам';
     $('footInfo').textContent = '';
@@ -187,6 +201,7 @@ window.iney.onPrefs?.((p) => {
 
 $('toggleArchive').addEventListener('click', () => {
   view = view === 'archive' ? 'now' : 'archive';
+  showAllArchive = false;
   if (view === 'archive') loadArchive();
   else render();
 });

@@ -157,3 +157,30 @@ test('архив открывается кнопкой и показывает �
   els.toggleArchive.click();
   assert.equal(els.now.hidden, false);
 });
+
+test('в архиве видно 3 записи, остальные — по ссылке «Ещё»; в окне не больше 3 карточек', async () => {
+  const items = Array.from({ length: 7 }, (_, i) => ({ sessionId: `s${i}`, project: 'p', title: `Задача ${i}`, outcome: 'done', result: 'ок', startedAt: 0, endedAt: 1000 }));
+  const { els, handlers } = loadWindow(items);
+  handlers.onStatus({ connected: true });
+  handlers.onSessions({ overall: 'sleeping', list: [], openCount: 0, archiveCount: 7 });
+  els.toggleArchive.click();
+  await new Promise((r) => setImmediate(r));
+  const kids = els.archive.children;
+  assert.equal(kids.length, 4, '3 записи и ссылка');
+  assert.equal(kids[3].textContent, 'Ещё 4');
+  kids[3].click();
+  assert.equal(els.archive.children.length, 7);
+  // Вышли из архива и вернулись — снова 3.
+  els.toggleArchive.click();
+  els.toggleArchive.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(els.archive.children.length, 4);
+
+  const s = new Sessions();
+  for (let i = 0; i < 5; i++) s.apply({ session_id: `c${i}`, hook_event_name: 'UserPromptSubmit', prompt: `т${i}` }, Date.now() + i);
+  els.toggleArchive.click();
+  handlers.onSessions({ overall: s.overall(), list: s.cards(), openCount: 5, archiveCount: 7 });
+  const cards = els.sessions.children;
+  assert.equal(cards.filter((c) => c.className.includes('session')).length, 3);
+  assert.equal(cards[cards.length - 1].textContent, 'и ещё 2');
+});

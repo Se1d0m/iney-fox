@@ -66,8 +66,9 @@
     footer { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
     .link { background: none; border: 0; padding: 2px 0; color: var(--accent); font-size: 12px; }
     .link:hover { text-decoration: underline; }
+    #archive > .link { align-self: flex-start; font-size: 11px; }
 
-    #archive { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; max-height: 420px; padding-right: 2px; -webkit-app-region: no-drag; }
+    #archive { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; max-height: 300px; padding-right: 2px; -webkit-app-region: no-drag; }
     #archive::-webkit-scrollbar { width: 6px; }
     #archive::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
     .entry { background: var(--panel); border-radius: 8px; padding: 5px 9px 6px; cursor: pointer; border-left: 3px solid var(--muted); }

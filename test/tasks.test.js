@@ -190,6 +190,36 @@ test('С3: журнал приложения — запрос разрешени
   assert.equal(s.get(id).state, 'done');
 });
 
+test('архив: одна запись на сессию — новый ответ обновляет её и поднимает наверх', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'iney-')), 'archive.json');
+  const a = new Archive(file);
+  a.add({ sessionId: 'A', title: 'Иней: этап 1', result: 'Первый ответ', startedAt: 1000, endedAt: 2000, prompt: 'начни' });
+  a.add({ sessionId: 'B', title: 'Письмо', result: 'Готово', startedAt: 3000, endedAt: 4000 });
+  a.add({ sessionId: 'A', title: 'Иней: этап 1', result: 'Второй ответ', startedAt: 5000, endedAt: 9000, prompt: '' });
+  const list = a.list();
+  assert.deepEqual(list.map((r) => r.sessionId), ['A', 'B']);
+  assert.equal(list[0].result, 'Второй ответ', 'последний итог');
+  assert.equal(list[0].startedAt, 1000, 'время — с самого начала задачи');
+  assert.equal(list[0].endedAt, 9000);
+  assert.equal(list[0].turns, 2);
+  assert.equal(list[0].prompt, 'начни', 'пустой запрос не затирает прежний');
+});
+
+test('архив: старый архив с повторами одной сессии склеивается при загрузке', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'iney-')), 'archive.json');
+  // Так выглядел архив до 0.3.2: каждый ответ — отдельная запись, новые сверху.
+  const old = [
+    { sessionId: 'A', title: 'Иней', result: 'пятый', startedAt: 50, endedAt: 60 },
+    { sessionId: 'A', title: 'Иней', result: 'четвёртый', startedAt: 40, endedAt: 45 },
+    { sessionId: 'T', title: 'Файл test.txt', result: 'создан', startedAt: 30, endedAt: 35 },
+    { sessionId: 'A', title: 'Иней', result: 'первый', startedAt: 10, endedAt: 15, prompt: 'начни' },
+  ];
+  fs.writeFileSync(file, JSON.stringify(old));
+  const list = new Archive(file).list();
+  assert.deepEqual(list.map((r) => [r.sessionId, r.result, r.startedAt, r.turns]), [['A', 'пятый', 10, 3], ['T', 'создан', 30, 1]]);
+  assert.equal(list[0].prompt, 'начни');
+});
+
 test('архив сохраняется в файл, новые сверху, не больше предела', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'iney-')), 'archive.json');
   const a = new Archive(file, 3);
