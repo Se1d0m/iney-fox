@@ -3,6 +3,9 @@
 // Чистый модуль без Electron, поэтому его легко проверять тестами по записанным журналам.
 
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
+// Сессия занята (идёт инструмент или Claude ждёт ответа) — событий может не быть долго,
+// а карточка нужна: вы вернулись через 15 минут, а вопрос всё ещё висит.
+const DEFAULT_BUSY_TIMEOUT_MS = 60 * 60 * 1000;
 
 // Состояния из docs/design.md. «Спит» — общее состояние, когда сессий нет.
 const STATES = {
@@ -57,8 +60,9 @@ function eventTime(e, fallback) {
 }
 
 class Sessions {
-  constructor({ timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  constructor({ timeoutMs = DEFAULT_TIMEOUT_MS, busyTimeoutMs = DEFAULT_BUSY_TIMEOUT_MS } = {}) {
     this.timeoutMs = timeoutMs;
+    this.busyTimeoutMs = Math.max(busyTimeoutMs, timeoutMs);
     this.map = new Map();
   }
 
@@ -91,6 +95,7 @@ class Sessions {
         promptId: null,
         donePromptId: null,
         finishedTools: new Set(),
+        runningTools: new Set(),
       };
       this.map.set(s.id, s);
     }
@@ -121,9 +126,11 @@ class Sessions {
         s.promptId = e.prompt_id || null;
         s.donePromptId = null;
         s.taskStartedAt = now;
+        s.runningTools.clear();
         set('accepted');
         break;
       case 'PreToolUse':
+        if (e.tool_use_id) s.runningTools.add(e.tool_use_id);
         if (QUESTION_TOOLS.has(e.tool_name)) set('waiting', questionText(e));
         else if (SEARCH_TOOLS.has(e.tool_name)) set('searching', toolSummary(e.tool_input));
         else set('working', toolSummary(e.tool_input));
@@ -131,6 +138,7 @@ class Sessions {
       case 'PostToolUse':
       case 'PostToolUseFailure':
         if (e.tool_use_id) {
+          s.runningTools.delete(e.tool_use_id);
           s.finishedTools.add(e.tool_use_id);
           if (s.finishedTools.size > 500) s.finishedTools.delete(s.finishedTools.values().next().value);
         }
@@ -151,10 +159,12 @@ class Sessions {
         break;
       case 'Stop':
         s.donePromptId = e.prompt_id || s.promptId || '?';
+        s.runningTools.clear();
         set('done');
         break;
       case 'StopFailure':
         s.donePromptId = e.prompt_id || s.promptId || '?';
+        s.runningTools.clear();
         set('error', clip(e.error || 'Ошибка API'));
         break;
       default:
@@ -167,7 +177,8 @@ class Sessions {
   sweep(now = Date.now()) {
     const removed = [];
     for (const [id, s] of this.map) {
-      if (now - s.lastEventAt >= this.timeoutMs) {
+      const busy = s.state === 'waiting' || s.runningTools.size > 0;
+      if (now - s.lastEventAt >= (busy ? this.busyTimeoutMs : this.timeoutMs)) {
         this.map.delete(id);
         removed.push(id);
       }
@@ -212,7 +223,7 @@ function formatElapsed(ms) {
   return `${s} с`;
 }
 
-const api = { Sessions, STATES, PRIORITY, DEFAULT_TIMEOUT_MS, projectName, formatElapsed, eventTime };
+const api = { Sessions, STATES, PRIORITY, DEFAULT_TIMEOUT_MS, DEFAULT_BUSY_TIMEOUT_MS, projectName, formatElapsed, eventTime };
 // Модуль подключается и в Node (главный процесс, тесты), и в окне как обычный скрипт.
 if (typeof module === 'object' && module.exports) module.exports = api;
 else globalThis.IneySessions = api;

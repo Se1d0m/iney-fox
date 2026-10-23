@@ -12,8 +12,10 @@ const payload = JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: '�
 // Сам запуск PowerShell на общих машинах CI скачет от 300 до 1000 мс, поэтому
 // здесь меряем добавку хука, а итоговые 700 мс — на компьютере пользователя.
 const MAX_OVERHEAD_MS = 350;
+// При выключенном Инее хук ждёт подключения до 150 мс сверх обычного.
+const MAX_OVERHEAD_OFF_MS = MAX_OVERHEAD_MS + 150;
 
-function run(shell, command) {
+function run(shell, command, input = payload) {
   return new Promise((resolve) => {
     const started = Date.now();
     const child = spawn(shell, ['-NoProfile', '-NonInteractive', '-Command', command]);
@@ -27,7 +29,8 @@ function run(shell, command) {
       clearTimeout(timer);
       resolve({ status, stdout, stderr, ms: Date.now() - started });
     });
-    child.stdin.end(Buffer.from(payload, 'utf8'));
+    child.stdin.on('error', () => {});
+    child.stdin.end(Buffer.from(input, 'utf8'));
   });
 }
 
@@ -69,6 +72,18 @@ async function main() {
     assert.equal(down.status, 0);
     assert.equal(down.stdout.trim(), '');
 
+    // Н1: Иней завис — соединение принимает, но не читает и не отвечает. Событие крупное (2 МБ),
+    // чтобы запись в сокет упёрлась в заполненный буфер. Хук должен сам выйти с кодом 0.
+    const hung = http.createServer(() => {});
+    await new Promise((ok) => hung.listen(hooks.PORT, '127.0.0.1', ok));
+    const big = await run(shell, hooks.hookCommand('win32'), JSON.stringify({ hook_event_name: 'PostToolUse', tool_response: 'x'.repeat(2_000_000) }));
+    hung.closeAllConnections();
+    await close(hung);
+    console.log(`${shell}, Иней завис: код ${big.status}, ${big.ms} мс, stdout=${JSON.stringify(big.stdout)}`);
+    assert.equal(big.status, 0);
+    assert.equal(big.stdout.trim(), '');
+    assert.ok(big.ms < 6000, `${shell}: хук ждал зависший Иней ${big.ms} мс`);
+
     // Н4: пустой запуск PowerShell, хук при выключенном и при запущенном Инее.
     const base = await median(5, () => run(shell, 'exit 0'));
     const off = await median(5, () => runHook(shell));
@@ -76,7 +91,7 @@ async function main() {
     const on = await median(5, () => runHook(shell));
     await close(server);
     console.log(`${shell}, Н4: пустой PowerShell ${base.median} мс [${base.all}], хук при выключенном Инее ${off.median} мс [${off.all}], при запущенном ${on.median} мс [${on.all}]`);
-    assert.ok(off.median - base.median < MAX_OVERHEAD_MS, `${shell}: при выключенном Инее хук добавляет ${off.median - base.median} мс`);
+    assert.ok(off.median - base.median < MAX_OVERHEAD_OFF_MS, `${shell}: при выключенном Инее хук добавляет ${off.median - base.median} мс`);
     assert.ok(on.median - base.median < MAX_OVERHEAD_MS, `${shell}: хук добавляет ${on.median - base.median} мс`);
   }
   console.log('Хук работает в обоих PowerShell');

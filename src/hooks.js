@@ -50,7 +50,7 @@ const WIN_COMMAND =
   '$i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); $b = $m.ToArray(); ' +
   '$h = [Text.Encoding]::ASCII.GetBytes("POST /iney/event HTTP/1.1`r`nHost: $($u.Split(\'/\')[0])`r`n' +
   'Content-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nConnection: close`r`n`r`n"); ' +
-  '$s = $c.GetStream(); $s.Write($h, 0, $h.Length); $s.Write($b, 0, $b.Length); $s.ReadTimeout = 2000; ' +
+  '$s = $c.GetStream(); $s.WriteTimeout = 2000; $s.Write($h, 0, $h.Length); $s.Write($b, 0, $b.Length); $s.ReadTimeout = 2000; ' +
   '[void]$s.Read((New-Object byte[] 64), 0, 64); $c.Close() } catch {}; exit 0';
 
 const POSIX_COMMAND =

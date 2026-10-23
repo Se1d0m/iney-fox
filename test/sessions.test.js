@@ -53,6 +53,21 @@ test('С4: карточка без событий исчезает через 10
   assert.equal(store.size, 0);
 });
 
+test('С4: занятая сессия (идёт инструмент или ждёт ответа) живёт до 60 минут', () => {
+  const store = new Sessions();
+  store.apply({ session_id: 'build', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1' }, 0);
+  store.apply({ session_id: 'ask', hook_event_name: 'PermissionRequest', tool_name: 'Bash' }, 0);
+  store.apply({ session_id: 'idle', hook_event_name: 'Stop' }, 0);
+  assert.deepEqual(store.sweep(30 * MIN), ['idle']);
+  assert.ok(store.get('build') && store.get('ask'));
+  assert.deepEqual(store.sweep(60 * MIN).sort(), ['ask', 'build']);
+  // Инструмент закончился — дальше обычный тайм-аут.
+  const s2 = new Sessions();
+  s2.apply({ session_id: 'a', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1' }, 0);
+  s2.apply({ session_id: 'a', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 't1' }, MIN);
+  assert.deepEqual(s2.sweep(11 * MIN), ['a']);
+});
+
 test('С4: тайм-аут задаётся настройкой', () => {
   const store = new Sessions({ timeoutMs: 2 * MIN });
   store.apply({ session_id: 'a', hook_event_name: 'SessionStart' }, 0);
