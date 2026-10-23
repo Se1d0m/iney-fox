@@ -5,18 +5,17 @@ const path = require('path');
 const hooks = require('./hooks');
 const { Sessions, findInterrupt } = require('./sessions');
 const { readTailLines } = require('./transcript');
-
-// Тайм-аут карточки без событий, минуты. INEY_SESSION_TIMEOUT_MIN — для проверок.
-const SESSION_TIMEOUT_MIN = Number(process.env.INEY_SESSION_TIMEOUT_MIN) || 10;
-const sessions = new Sessions({ timeoutMs: SESSION_TIMEOUT_MIN * 60 * 1000 });
+const { Archive } = require('./archive');
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
   process.exit(0);
 }
 
-const WIDTH = 300;
-const HEIGHT = 200;
+const WIDTH = 340;
+const HEIGHT = 120; // начальная высота; дальше окно подстраивается под содержимое
+const MIN_HEIGHT = 80;
+const MAX_HEIGHT = 560;
 
 let win = null;
 let tray = null;
@@ -25,15 +24,29 @@ const dataDir = () => app.getPath('userData');
 const logFile = () => path.join(dataDir(), 'events.jsonl');
 const stateFile = () => path.join(dataDir(), 'window.json');
 
+// Законченные задачи уходят в архив (кнопка «Архив» внизу окна).
+let archive = null;
+
+// Тайм-аут карточки без событий, минуты. INEY_SESSION_TIMEOUT_MIN — для проверок.
+const SESSION_TIMEOUT_MIN = Number(process.env.INEY_SESSION_TIMEOUT_MIN) || 10;
+const sessions = new Sessions({
+  timeoutMs: SESSION_TIMEOUT_MIN * 60 * 1000,
+  onFinish: (record) => {
+    archive?.add(record);
+  },
+});
+
+// Окно растёт вверх от нижнего края: запоминаем левый край и низ окна.
 function loadBounds() {
   try {
     const b = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+    const bottom = b.bottom ?? b.y + 200; // в 0.1.x хранился верх окна высотой 200
     // Если монитор, где стояло окно, отключили, возвращаемся к позиции по умолчанию.
     const visible = screen.getAllDisplays().some((d) => {
       const a = d.workArea;
-      return b.x >= a.x && b.y >= a.y && b.x < a.x + a.width && b.y < a.y + a.height;
+      return b.x >= a.x && bottom - 1 >= a.y && b.x < a.x + a.width && bottom - 1 < a.y + a.height;
     });
-    if (visible) return { x: b.x, y: b.y };
+    if (visible) return { x: b.x, y: bottom - HEIGHT };
   } catch {}
   const a = screen.getPrimaryDisplay().workArea;
   return { x: a.x + a.width - WIDTH - 24, y: a.y + a.height - HEIGHT - 24 };
@@ -41,10 +54,19 @@ function loadBounds() {
 
 function saveBounds() {
   if (!win) return;
-  const { x, y } = win.getBounds();
+  const { x, y, height } = win.getBounds();
   try {
-    fs.writeFileSync(stateFile(), JSON.stringify({ x, y }));
+    fs.writeFileSync(stateFile(), JSON.stringify({ x, y, bottom: y + height }));
   } catch {}
+}
+
+// Окно подгоняет высоту под карточки, низ остаётся на месте.
+function resizeTo(height) {
+  if (!win || win.isDestroyed()) return;
+  const h = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, Math.round(height)));
+  const b = win.getBounds();
+  if (b.height === h) return;
+  win.setBounds({ x: b.x, y: b.y + b.height - h, width: WIDTH, height: h });
 }
 
 function createWindow() {
@@ -127,7 +149,20 @@ function sendStatus() {
 }
 
 function sendSessions() {
-  send('iney:sessions', { overall: sessions.overall(), list: sessions.list() });
+  const all = sessions.list();
+  send('iney:sessions', {
+    overall: sessions.overall(),
+    list: all.filter((s) => s.card),
+    openCount: all.length,
+    archiveCount: archive ? archive.list().length : 0,
+  });
+}
+
+// Ответ инструмента бывает огромным (содержимое файла) — в журнал пишем начало.
+function forLog(record) {
+  if (record.tool_response === undefined) return record;
+  const text = typeof record.tool_response === 'string' ? record.tool_response : JSON.stringify(record.tool_response);
+  return text.length > 2000 ? { ...record, tool_response: text.slice(0, 2000) + '…' } : record;
 }
 
 // Карточки сессий без событий убираем по тайм-ауту (условие С4).
@@ -162,7 +197,7 @@ function startServer() {
     req.setEncoding('utf8');
     req.on('data', (chunk) => {
       body += chunk;
-      if (body.length > 1_000_000) req.destroy();
+      if (body.length > 50_000_000) req.destroy();
     });
     req.on('end', () => {
       res.writeHead(204).end();
@@ -173,8 +208,7 @@ function startServer() {
         event = { hook_event_name: 'unparsed', raw: body.slice(0, 2000) };
       }
       const record = { received_at: new Date().toISOString(), ...event };
-      fs.appendFile(logFile(), JSON.stringify(record) + '\n', () => {});
-      send('iney:event', record);
+      fs.appendFile(logFile(), JSON.stringify(forLog(record)) + '\n', () => {});
       if (sessions.apply(record, Date.now())) sendSessions();
     });
   });
@@ -190,6 +224,7 @@ app.on('window-all-closed', (e) => e.preventDefault());
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.se1d0m.iney');
   hooks.upgrade();
+  archive = new Archive(path.join(dataDir(), 'archive.json'));
   createWindow();
   createTray();
   startServer();
@@ -197,4 +232,10 @@ app.whenReady().then(() => {
   ipcMain.handle('iney:connect', () => setConnected(true));
   ipcMain.handle('iney:hide', () => toggleWindow());
   ipcMain.on('iney:ready', sendStatus);
+  // Вы посмотрели законченную задачу — карточка уходит в архив.
+  ipcMain.handle('iney:see', (_e, id) => {
+    if (sessions.see(String(id))) sendSessions();
+  });
+  ipcMain.handle('iney:archive', () => archive.list());
+  ipcMain.on('iney:resize', (_e, height) => resizeTo(Number(height) || HEIGHT));
 });

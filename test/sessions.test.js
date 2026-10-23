@@ -114,10 +114,10 @@ test('состояния по событиям: задача, поиск, раб
   assert.equal(at('UserPromptSubmit', { prompt_id: 'p1' }), 'accepted');
   assert.equal(at('PreToolUse', { tool_name: 'Grep', tool_use_id: 't1', prompt_id: 'p1' }), 'searching');
   assert.equal(at('PostToolUse', { tool_name: 'Grep', tool_use_id: 't1', prompt_id: 'p1' }), 'thinking');
-  assert.equal(at('PreToolUse', { tool_name: 'Bash', tool_use_id: 't2', prompt_id: 'p1', tool_input: { command: 'npm test' } }), 'working');
-  assert.equal(s.get(id).detail, 'npm test');
-  assert.equal(at('PermissionRequest', { tool_name: 'Bash', prompt_id: 'p1', tool_input: { command: 'npm test' } }), 'waiting');
-  assert.match(s.get(id).detail, /Разрешить Bash\? npm test/);
+  assert.equal(at('PreToolUse', { tool_name: 'Bash', tool_use_id: 't2', prompt_id: 'p1', tool_input: { command: 'npm test', description: 'Run tests' } }), 'working');
+  assert.equal(s.get(id).activity, 'Команда: Run tests');
+  assert.equal(at('PermissionRequest', { tool_name: 'Bash', prompt_id: 'p1', tool_input: { command: 'npm test', description: 'Run tests' } }), 'waiting');
+  assert.equal(s.get(id).detail, 'Разрешить? Команда: Run tests');
   assert.equal(at('PostToolUse', { tool_name: 'Bash', tool_use_id: 't2', prompt_id: 'p1' }), 'thinking');
   const q = { questions: [{ question: 'Какого цвета глаза у Инея?', options: [] }] };
   assert.equal(at('PreToolUse', { tool_name: 'AskUserQuestion', tool_use_id: 't3', prompt_id: 'p1', tool_input: q }), 'waiting');

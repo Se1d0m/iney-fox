@@ -6,56 +6,93 @@
   <title>Иней</title>
   <style>
     :root {
-      --card: rgba(24, 32, 46, 0.94);
+      --card: rgba(24, 32, 46, 0.95);
+      --panel: rgba(255, 255, 255, 0.05);
+      --panel-hover: rgba(255, 255, 255, 0.09);
       --text: #e8eef6;
       --muted: #93a3b8;
       --accent: #6fb4f0;
       --warn: #f0b35a;
+      --ok: #7ed49a;
+      --bad: #f07a7a;
     }
-    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    html, body { margin: 0; background: transparent; overflow: hidden; }
     body { font: 13px/1.35 "Segoe UI", system-ui, sans-serif; color: var(--text); user-select: none; }
     .card {
-      position: absolute; inset: 8px;
-      background: var(--card); border-radius: 14px;
+      margin: 8px; background: var(--card); border-radius: 14px;
       box-shadow: 0 4px 16px rgba(0,0,0,0.35);
       padding: 10px 12px; box-sizing: border-box;
-      -webkit-app-region: drag;
       display: flex; flex-direction: column; gap: 6px;
     }
-    header { display: flex; align-items: center; gap: 8px; }
+    header { display: flex; align-items: center; gap: 8px; -webkit-app-region: drag; }
     header img { width: 28px; height: 28px; }
     header .name { font-weight: 600; font-size: 14px; }
     header .status { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     header .grow { flex: 1; min-width: 0; }
-    button { -webkit-app-region: no-drag; cursor: pointer; font: inherit; }
+    button { -webkit-app-region: no-drag; cursor: pointer; font: inherit; color: inherit; }
     .close { background: none; border: 0; color: var(--muted); font-size: 16px; padding: 0 4px; }
     .close:hover { color: var(--text); }
-    .connect {
-      background: var(--accent); color: #0d1622; border: 0; border-radius: 8px;
-      padding: 6px 10px; font-weight: 600;
-    }
+    .connect { background: var(--accent); color: #0d1622; border: 0; border-radius: 8px; padding: 6px 10px; font-weight: 600; }
     .notice { color: var(--warn); font-size: 12px; }
-    #sessions { display: flex; flex-direction: column; gap: 4px; overflow: hidden; min-height: 0; }
-    .session { background: rgba(255,255,255,0.05); border-radius: 8px; padding: 4px 8px; border-left: 3px solid var(--muted); }
+    .empty { color: var(--muted); font-size: 12px; padding: 2px 2px 4px; }
+
+    #sessions { display: flex; flex-direction: column; gap: 6px; }
+    .session {
+      background: var(--panel); border-radius: 9px; padding: 6px 9px 7px;
+      border-left: 3px solid var(--muted); display: flex; flex-direction: column; gap: 2px;
+    }
     .session.waiting { border-left-color: var(--warn); }
-    .session.done { border-left-color: #7ed49a; }
-    .session.error { border-left-color: #f07a7a; }
+    .session.done { border-left-color: var(--ok); }
+    .session.error { border-left-color: var(--bad); }
     .session.working, .session.searching, .session.thinking, .session.accepted { border-left-color: var(--accent); }
-    .row, .meta { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
-    .project { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-    .state { color: var(--accent); flex: none; }
+    .session.finished { cursor: pointer; -webkit-app-region: no-drag; }
+    .session.finished:hover { background: var(--panel-hover); }
+    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; white-space: nowrap; }
+    .project { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+    .state { font-size: 11px; color: var(--accent); flex: none; font-weight: 600; }
     .waiting .state { color: var(--warn); }
-    .detail, .meta, .more { font-size: 11px; color: var(--muted); }
-    .detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .done .state { color: var(--ok); }
+    .error .state { color: var(--bad); }
+    .title { font-weight: 600; font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .progress { font-size: 12px; color: #c3cfdd; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .waiting .progress { color: var(--warn); }
+    .meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); margin-top: 1px; }
+    .bar { flex: 1; height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; overflow: hidden; }
+    .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+    .meta .grow { flex: 1; }
+    .meta .hint { color: var(--muted); }
+    .elapsed { flex: none; }
+
+    footer { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+    .link { background: none; border: 0; padding: 2px 0; color: var(--accent); font-size: 12px; }
+    .link:hover { text-decoration: underline; }
+
+    #archive { display: flex; flex-direction: column; gap: 5px; overflow-y: auto; max-height: 420px; padding-right: 2px; -webkit-app-region: no-drag; }
+    #archive::-webkit-scrollbar { width: 6px; }
+    #archive::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+    .entry { background: var(--panel); border-radius: 8px; padding: 5px 9px 6px; cursor: pointer; border-left: 3px solid var(--muted); }
+    .entry:hover { background: var(--panel-hover); }
+    .entry.done { border-left-color: var(--ok); }
+    .entry.error, .entry.interrupted, .entry.ended, .entry.lost { border-left-color: var(--bad); }
+    .entry .sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .entry .res { font-size: 12px; color: #c3cfdd; }
+    .entry .more { display: none; margin-top: 5px; font-size: 12px; color: #c3cfdd; user-select: text; }
+    .entry.open .more { display: block; }
+    .entry.open .res { display: none; }
+    .more .full { white-space: pre-wrap; max-height: 180px; overflow-y: auto; background: rgba(0,0,0,0.2); border-radius: 6px; padding: 5px 7px; }
+    .more .label { color: var(--muted); font-size: 11px; margin-top: 5px; }
+    .more ol { margin: 2px 0 0; padding-left: 18px; }
+    .more li.completed { color: var(--muted); }
+    .more li.completed::marker { content: '✓ '; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <div class="card">
+  <div class="card" id="root">
     <header>
       <img src="../../assets/icon.png" alt="">
       <div class="grow">
-        <div class="name">Иней</div>
+        <div class="name" id="heading">Иней</div>
         <div class="status" id="status">Запускаюсь…</div>
       </div>
       <button class="close" id="hide" title="Скрыть (вернуть можно из трея)">×</button>
@@ -65,7 +102,20 @@
       <button class="connect" id="connect">Подключить</button>
     </div>
     <div class="notice" id="error" hidden></div>
-    <div id="sessions"></div>
+
+    <div id="now">
+      <div id="sessions"></div>
+      <div class="empty" id="empty" hidden></div>
+    </div>
+    <div id="archiveView" hidden>
+      <div id="archive"></div>
+      <div class="empty" id="archiveEmpty" hidden>Архив пуст: здесь появятся законченные задачи.</div>
+    </div>
+
+    <footer>
+      <button class="link" id="toggleArchive">Архив</button>
+      <span id="footInfo"></span>
+    </footer>
   </div>
   <script src="../sessions.js"></script>
   <script src="app.js"></script>

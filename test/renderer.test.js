@@ -16,14 +16,23 @@ function fakeElement(id) {
     className: '',
     title: '',
     dataset: {},
+    style: {},
     children: [],
+    listeners: {},
+    offsetHeight: 100,
     append(...xs) {
       n.children.push(...xs);
     },
     replaceChildren(...xs) {
       n.children = xs;
     },
-    addEventListener() {},
+    addEventListener(type, cb) {
+      n.listeners[type] = cb;
+    },
+    click() {
+      n.listeners.click?.({ target: n });
+    },
+    closest: () => null,
     get lastChild() {
       return n.children[n.children.length - 1];
     },
@@ -31,9 +40,10 @@ function fakeElement(id) {
   return n;
 }
 
-function loadWindow() {
+function loadWindow(archiveItems = []) {
   const els = {};
   const handlers = {};
+  const calls = { see: [], resize: [] };
   const document = {
     body: { dataset: {} },
     getElementById: (id) => (els[id] ??= fakeElement(id)),
@@ -41,8 +51,11 @@ function loadWindow() {
     querySelectorAll: () => [],
   };
   const iney = {};
-  for (const name of ['onEvent', 'onStatus', 'onError', 'onSessions']) iney[name] = (cb) => (handlers[name] = cb);
+  for (const name of ['onStatus', 'onError', 'onSessions']) iney[name] = (cb) => (handlers[name] = cb);
   iney.connect = iney.hide = iney.ready = () => {};
+  iney.see = (id) => calls.see.push(id);
+  iney.resize = (h) => calls.resize.push(h);
+  iney.archive = async () => archiveItems;
   const context = vm.createContext({ document, window: { iney }, setInterval: () => 0, Date, console });
   context.globalThis = context;
   // Порядок как в index.html.
@@ -53,36 +66,55 @@ function loadWindow() {
     const file = path.join(__dirname, '..', 'src', 'renderer', src);
     vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   }
-  return { els, handlers, document };
+  return { els, handlers, calls, document };
 }
 
-test('окно загружается и показывает карточки сессий', () => {
-  const { els, handlers, document } = loadWindow();
+const payload = (s) => ({ overall: s.overall(), list: s.cards(), openCount: s.size, archiveCount: 0 });
+const parts = (card) => {
+  const [top, title, progress, meta] = card.children;
+  return { project: top.children[0].textContent, state: top.children[1].textContent, title: title.textContent, progress: progress.textContent, time: meta.lastChild };
+};
+
+test('окно загружается и показывает понятные карточки задач', () => {
+  const { els, handlers, calls, document } = loadWindow();
   handlers.onStatus({ connected: true });
   assert.equal(els.status.textContent, 'Спит, жду сессий Claude Code');
   const s = new Sessions();
-  s.apply({ session_id: 'aaaaaaaa-1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', cwd: 'C:\\p\\лиса' }, Date.now());
-  s.apply({ session_id: 'bbbbbbbb-2', hook_event_name: 'PreToolUse', tool_name: 'Read', cwd: 'C:\\p\\иней' }, Date.now());
-  handlers.onSessions({ overall: s.overall(), list: s.list() });
+  const now = Date.now();
+  s.apply({ session_id: 'aaaaaaaa-1', hook_event_name: 'UserPromptSubmit', prompt: 'Сделай презентацию про лис', session_title: 'Презентация про лис', cwd: 'C:\\p\\лиса' }, now);
+  s.apply({ session_id: 'aaaaaaaa-1', hook_event_name: 'PreToolUse', tool_name: 'mcp__ccd_turn__update_plan', tool_input: { items: [{ content: 'Собрать факты', status: 'completed' }, { content: 'Нарисовать слайды', status: 'in_progress' }, { content: 'Проверить', status: 'pending' }] } }, now);
+  s.apply({ session_id: 'bbbbbbbb-2', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test', description: 'Run tests' }, cwd: 'C:\\p\\иней' }, now);
+  handlers.onSessions(payload(s));
   assert.equal(els.status.textContent, 'Ждёт вас');
   assert.equal(document.body.dataset.state, 'waiting');
   const cards = els.sessions.children;
   assert.equal(cards.length, 2);
-  assert.equal(cards[0].children[0].children[0].textContent, 'лиса');
-  assert.equal(cards[0].children[2].children[0].textContent, 'ID aaaaaaaa');
+  const wait = parts(cards[0]);
+  assert.equal(wait.project, 'иней');
+  assert.equal(wait.progress, 'Разрешить? Команда: Run tests');
+  const pres = parts(cards[1]);
+  assert.equal(pres.title, 'Презентация про лис');
+  assert.equal(pres.state, 'Работает');
+  assert.equal(pres.progress, 'Шаг 2 из 3: Нарисовать слайды');
+  assert.ok(calls.resize.length > 0, 'окно подгоняет высоту');
 });
 
-test('законченная задача показывает «за …» и не тикает', () => {
-  const { els, handlers } = loadWindow();
+test('законченная задача: итог, «за …», щелчок убирает в архив', () => {
+  const { els, handlers, calls } = loadWindow();
   handlers.onStatus({ connected: true });
   const s = new Sessions();
   const t0 = Date.now() - 60000;
-  s.apply({ session_id: 'cccccccc-3', hook_event_name: 'UserPromptSubmit', cwd: 'C:\\p\\a' }, t0);
-  s.apply({ session_id: 'cccccccc-3', hook_event_name: 'Stop' }, t0 + 17000);
-  handlers.onSessions({ overall: s.overall(), list: s.list() });
-  const time = els.sessions.children[0].children[2].children[1];
-  assert.equal(time.textContent, 'за 17 с');
-  assert.equal(time.dataset.since, undefined);
+  s.apply({ session_id: 'cccccccc-3', hook_event_name: 'UserPromptSubmit', prompt: 'Создай файл', cwd: 'C:\\p\\a' }, t0);
+  s.apply({ session_id: 'cccccccc-3', hook_event_name: 'Stop', last_assistant_message: 'Файл test.txt создан. Внутри слово «привет».' }, t0 + 17000);
+  handlers.onSessions(payload(s));
+  const card = els.sessions.children[0];
+  const p = parts(card);
+  assert.equal(p.state, 'Готово');
+  assert.equal(p.progress, 'Файл test.txt создан.');
+  assert.equal(p.time.textContent, 'за 17 с');
+  assert.equal(p.time.dataset.since, undefined);
+  card.click();
+  assert.deepEqual(calls.see, ['cccccccc-3']);
 });
 
 test('без подключения окно предлагает подключиться', () => {
@@ -90,4 +122,27 @@ test('без подключения окно предлагает подключ
   handlers.onStatus({ connected: false });
   assert.equal(els.setup.hidden, false);
   assert.equal(els.status.textContent, 'Не подключён');
+});
+
+test('архив открывается кнопкой и показывает законченные задачи', async () => {
+  const items = [
+    { sessionId: 's1', project: 'лиса', title: 'Презентация', outcome: 'done', result: 'Готово, 12 слайдов.', resultFull: 'Готово, 12 слайдов.\nФайл: deck.pptx', plan: [{ content: 'Собрать', status: 'completed' }], planDone: '1 из 1', prompt: 'Сделай презентацию', startedAt: 0, endedAt: 120000 },
+    { sessionId: 's2', project: 'иней', title: 'Тесты', outcome: 'interrupted', result: 'Прервано: вы нажали «Стоп»', startedAt: 0, endedAt: 5000 },
+  ];
+  const { els, handlers } = loadWindow(items);
+  handlers.onStatus({ connected: true });
+  handlers.onSessions({ overall: 'sleeping', list: [], openCount: 0, archiveCount: 2 });
+  assert.equal(els.toggleArchive.textContent, 'Архив · 2');
+  els.toggleArchive.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(els.archiveView.hidden, false);
+  assert.equal(els.now.hidden, true);
+  const entries = els.archive.children;
+  assert.equal(entries.length, 2);
+  assert.match(entries[0].children[1].textContent, /лиса · Готово · .* · за 2 мин 0 с · шагов 1 из 1/);
+  assert.match(entries[1].children[1].textContent, /Прервано/);
+  entries[0].click();
+  assert.match(els.archive.children[0].className, /open/);
+  els.toggleArchive.click();
+  assert.equal(els.now.hidden, false);
 });

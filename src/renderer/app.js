@@ -1,13 +1,25 @@
-// Этап 1: карточки сессий текстом. Лисёнок и анимации появятся на этапах 2–3.
+// Окно Инея: карточки задач, которые идут или закончились и ещё не просмотрены,
+// и архив законченных задач. Лисёнок и анимации появятся на этапах 2–3.
 
 // sessions.js подключён обычным скриптом, его имена уже в общей области окна:
 // берём их через IneySessions, не объявляя повторно.
 const $ = (id) => document.getElementById(id);
 const ui = globalThis.IneySessions;
-const MAX_CARDS = 3;
+const MAX_CARDS = 4;
+
+const OUTCOMES = {
+  done: 'Готово',
+  error: 'Ошибка',
+  interrupted: 'Прервано',
+  ended: 'Сессию закрыли',
+  lost: 'Нет вестей',
+};
 
 let connected = false;
-let current = { overall: 'sleeping', list: [] };
+let current = { overall: 'sleeping', list: [], openCount: 0, archiveCount: 0 };
+let view = 'now';
+let archiveItems = [];
+const openEntries = new Set();
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -22,33 +34,114 @@ function elapsedText(s) {
   return `за ${ui.formatElapsed(s.taskEndedAt - s.taskStartedAt)}`;
 }
 
+function clock(ms) {
+  const d = new Date(ms);
+  const t = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? t : `${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${t}`;
+}
+
+function sessionCard(s) {
+  const finished = !s.running;
+  const card = el('div', `session ${s.state}${finished ? ' finished' : ''}`);
+  card.dataset.id = s.id;
+
+  const top = el('div', 'row');
+  top.append(el('span', 'project', s.project), el('span', 'state', s.stateText));
+  const title = el('div', 'title', s.title);
+  const progress = el('div', 'progress', s.progress);
+
+  const meta = el('div', 'meta');
+  if (s.step && s.running) {
+    const bar = el('div', 'bar');
+    const fill = el('i');
+    fill.style.width = `${Math.round((s.step.done / s.step.total) * 100)}%`;
+    bar.append(fill);
+    meta.append(bar);
+  } else {
+    meta.append(el('span', 'grow hint', finished ? 'Нажмите, чтобы убрать в архив' : ''));
+  }
+  const time = el('span', 'elapsed', elapsedText(s));
+  // Тикает только идущая задача; законченная показывает, сколько заняла.
+  if (s.running) time.dataset.since = s.taskStartedAt;
+  meta.append(time);
+
+  card.title = [s.prompt && `Запрос: ${s.prompt}`, s.cwd, `ID ${s.shortId}`].filter(Boolean).join('\n');
+  card.append(top, title, progress, meta);
+  if (finished) card.addEventListener('click', () => window.iney.see(s.id));
+  return card;
+}
+
+function archiveEntry(r, i) {
+  const key = `${r.sessionId}:${r.endedAt}`;
+  const entry = el('div', `entry ${r.outcome}${openEntries.has(key) ? ' open' : ''}`);
+  entry.dataset.index = i;
+  const top = el('div', 'row');
+  top.append(el('span', 'title', r.title));
+  const took = r.endedAt != null && r.startedAt != null ?` · за ${ui.formatElapsed(r.endedAt - r.startedAt)}` : '';
+  const sub = el('div', 'sub', `${r.project} · ${OUTCOMES[r.outcome] || r.outcome} · ${clock(r.endedAt || r.archivedAt)}${took}${r.planDone ? ` · шагов ${r.planDone}` : ''}`);
+  const res = el('div', 'res', r.result || '');
+
+  const more = el('div', 'more');
+  if (r.resultFull || r.result) more.append(el('div', 'full', r.resultFull || r.result));
+  if (r.plan && r.plan.length) {
+    more.append(el('div', 'label', 'Шаги'));
+    const ol = el('ol');
+    for (const t of r.plan) ol.append(el('li', t.status, t.content));
+    more.append(ol);
+  }
+  if (r.prompt) {
+    more.append(el('div', 'label', 'Запрос'));
+    more.append(el('div', '', r.prompt));
+  }
+  entry.append(top, sub, res, more);
+  entry.addEventListener('click', (ev) => {
+    if (ev.target.closest && ev.target.closest('.more')) return; // текст можно выделять
+    if (openEntries.has(key)) openEntries.delete(key);
+    else openEntries.add(key);
+    render();
+  });
+  return entry;
+}
+
 function render() {
-  const { overall, list } = current;
+  const { overall, list, openCount, archiveCount } = current;
+  const inArchive = view === 'archive';
+  $('heading').textContent = inArchive ? 'Иней · архив' : 'Иней';
   $('status').textContent = !connected
     ? 'Не подключён'
-    : list.length
-      ? ui.STATES[overall]
-      : 'Спит, жду сессий Claude Code';
+    : inArchive
+      ? `Законченных задач: ${archiveItems.length}`
+      : list.length
+        ? ui.STATES[overall]
+        : openCount
+          ? 'Отдыхает'
+          : 'Спит, жду сессий Claude Code';
   document.body.dataset.state = overall;
+  $('now').hidden = inArchive;
+  $('archiveView').hidden = !inArchive;
 
-  const box = $('sessions');
-  box.replaceChildren();
-  for (const s of list.slice(0, MAX_CARDS)) {
-    const card = el('div', `session ${s.state}`);
-    card.dataset.id = s.id;
-    const top = el('div', 'row');
-    top.append(el('span', 'project', s.project), el('span', 'state', s.stateText));
-    const detail = el('div', 'detail', s.detail || s.lastEvent);
-    const meta = el('div', 'meta');
-    const time = el('span', 'elapsed', elapsedText(s));
-    // Тикает только идущая задача; законченная показывает, сколько заняла.
-    if (s.running) time.dataset.since = s.taskStartedAt;
-    meta.append(el('span', '', `ID ${s.shortId}`), time);
-    card.title = `${s.cwd}\n${s.lastEvent}`;
-    card.append(top, detail, meta);
-    box.append(card);
+  if (!inArchive) {
+    const box = $('sessions');
+    box.replaceChildren(...list.slice(0, MAX_CARDS).map(sessionCard));
+    if (list.length > MAX_CARDS) box.append(el('div', 'empty', `и ещё ${list.length - MAX_CARDS}`));
+    $('empty').hidden = list.length > 0 || !connected;
+    $('empty').textContent = openCount ? 'Все задачи просмотрены' : 'Пока нет задач';
+    $('toggleArchive').textContent = archiveCount ? `Архив · ${archiveCount}` : 'Архив';
+    $('footInfo').textContent = openCount ? `Открыто сессий: ${openCount}` : '';
+  } else {
+    $('archive').replaceChildren(...archiveItems.map(archiveEntry));
+    $('archiveEmpty').hidden = archiveItems.length > 0;
+    $('toggleArchive').textContent = '← К задачам';
+    $('footInfo').textContent = '';
   }
-  if (list.length > MAX_CARDS) box.append(el('div', 'more', `и ещё ${list.length - MAX_CARDS}`));
+  fit();
+}
+
+// Окно подстраивает высоту под содержимое.
+function fit() {
+  const root = $('root');
+  if (root && typeof root.offsetHeight === 'number') window.iney.resize(root.offsetHeight + 16);
 }
 
 // Время работы тикает без новых событий.
@@ -64,14 +157,26 @@ window.iney.onStatus((st) => {
 
 window.iney.onSessions((data) => {
   current = data;
-  render();
+  if (view === 'archive' && data.archiveCount !== archiveItems.length) loadArchive();
+  else render();
 });
 
 window.iney.onError((msg) => {
   $('error').textContent = msg;
   $('error').hidden = false;
+  fit();
 });
 
+async function loadArchive() {
+  archiveItems = (await window.iney.archive()) || [];
+  render();
+}
+
+$('toggleArchive').addEventListener('click', () => {
+  view = view === 'archive' ? 'now' : 'archive';
+  if (view === 'archive') loadArchive();
+  else render();
+});
 $('connect').addEventListener('click', () => window.iney.connect());
 $('hide').addEventListener('click', () => window.iney.hide());
 
