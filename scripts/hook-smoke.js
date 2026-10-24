@@ -84,6 +84,33 @@ async function main() {
     assert.equal(big.stdout.trim(), '');
     assert.ok(big.ms < 6000, `${shell}: хук ждал зависший Иней ${big.ms} мс`);
 
+    // З8: Иней не запущен — хук начала сессии запускает его сам (здесь вместо Иней — .cmd, пишущий метку).
+    // Запущен — второй раз не запускает.
+    {
+      const fs = require('fs');
+      const os = require('os');
+      const path = require('path');
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iney-launch-'));
+      const mark = path.join(dir, 'started.txt');
+      const exe = path.join(dir, 'fake iney.cmd');
+      fs.writeFileSync(exe, `@echo started>> "${mark}"\r\n`);
+      const cmd = hooks.winCommand(exe);
+      const t0 = Date.now();
+      const r = await run(shell, cmd);
+      for (let i = 0; i < 40 && !fs.existsSync(mark); i++) await new Promise((ok) => setTimeout(ok, 100));
+      console.log(`${shell}, З8 Иней выключен: код ${r.status}, хук ${r.ms} мс, запущен=${fs.existsSync(mark)} за ${Date.now() - t0} мс`);
+      assert.equal(r.status, 0);
+      assert.equal(r.stdout.trim(), '');
+      assert.ok(fs.existsSync(mark), `${shell}: хук не запустил Инея`);
+      fs.unlinkSync(mark);
+      const up = await listen();
+      const r2 = await run(shell, cmd);
+      await close(up);
+      await new Promise((ok) => setTimeout(ok, 1000));
+      assert.equal(r2.status, 0);
+      assert.ok(!fs.existsSync(mark), `${shell}: хук запустил Инея, хотя тот уже работает`);
+    }
+
     // Н4: пустой запуск PowerShell, хук при выключенном и при запущенном Инее.
     const base = await median(5, () => run(shell, 'exit 0'));
     const off = await median(5, () => runHook(shell));

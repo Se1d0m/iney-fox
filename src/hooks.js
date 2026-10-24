@@ -44,14 +44,34 @@ function settingsPath() {
 // и без этого хук при выключенном Инее висел бы ~2,5 с.
 // HTTP-запрос пишем в сокет сами: Invoke-RestMethod грузится ещё ~150 мс.
 // Адрес $u нужен и как метка «это хук Инея» (MARKER).
-const WIN_COMMAND =
-  `try { $u = '${MARKER}'; $c = New-Object Net.Sockets.TcpClient; ` +
-  `if (-not $c.ConnectAsync('127.0.0.1', ${PORT}).Wait(150)) { exit 0 }; ` +
-  '$i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); $b = $m.ToArray(); ' +
-  '$h = [Text.Encoding]::ASCII.GetBytes("POST /iney/event HTTP/1.1`r`nHost: $($u.Split(\'/\')[0])`r`n' +
-  'Content-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nConnection: close`r`n`r`n"); ' +
-  '$s = $c.GetStream(); $s.WriteTimeout = 2000; $s.Write($h, 0, $h.Length); $s.Write($b, 0, $b.Length); $s.ReadTimeout = 2000; ' +
-  '[void]$s.Read((New-Object byte[] 64), 0, 64); $c.Close() } catch {}; exit 0';
+// launch — путь к Iney.exe: если Иней не запущен, хук запускает его сам (Start-Process
+// не ждёт окна, хук сразу выходит). Нужно, потому что Windows иногда пропускает
+// автозапуск при входе (так было 24.10: запись в Run есть, а Иней не стартовал).
+const psQuote = (s) => `'${String(s).replace(/'/g, "''")}'`;
+function winCommand(launch = null) {
+  const onClosed = launch
+    ? `{ if (Test-Path -LiteralPath ${psQuote(launch)}) { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; ` +
+      `Start-Process -FilePath ${psQuote(launch)} }; exit 0 }`
+    : '{ exit 0 }';
+  return (
+    `try { $u = '${MARKER}'; $c = New-Object Net.Sockets.TcpClient; ` +
+    `if (-not $c.ConnectAsync('127.0.0.1', ${PORT}).Wait(150)) ${onClosed}; ` +
+    '$i = [Console]::OpenStandardInput(); $m = New-Object IO.MemoryStream; $i.CopyTo($m); $b = $m.ToArray(); ' +
+    '$h = [Text.Encoding]::ASCII.GetBytes("POST /iney/event HTTP/1.1`r`nHost: $($u.Split(\'/\')[0])`r`n' +
+    'Content-Type: application/json; charset=utf-8`r`nContent-Length: $($b.Length)`r`nConnection: close`r`n`r`n"); ' +
+    '$s = $c.GetStream(); $s.WriteTimeout = 2000; $s.Write($h, 0, $h.Length); $s.Write($b, 0, $b.Length); $s.ReadTimeout = 2000; ' +
+    '[void]$s.Read((New-Object byte[] 64), 0, 64); $c.Close() } catch {}; exit 0'
+  );
+}
+const WIN_COMMAND = winCommand();
+
+// Эти события запускают Инея, если он не запущен: вы открыли сессию или дали задачу.
+const LAUNCH_EVENTS = new Set(['SessionStart', 'UserPromptSubmit']);
+let launchExe = null;
+// Главный процесс сообщает путь к установленному Iney.exe (или null — не запускать).
+function setLaunchExe(exe) {
+  launchExe = exe || null;
+}
 
 const POSIX_COMMAND =
   `curl -s -o /dev/null -m 2 -X POST -H 'Content-Type: application/json' --data-binary @- 'http://${MARKER}' || true`;
@@ -59,7 +79,7 @@ const POSIX_COMMAND =
 function hookEntry(event, platform = process.platform) {
   const entry =
     platform === 'win32'
-      ? { type: 'command', shell: 'powershell', command: WIN_COMMAND, timeout: 5 }
+      ? { type: 'command', shell: 'powershell', command: winCommand(LAUNCH_EVENTS.has(event) ? launchExe : null), timeout: 5 }
       : { type: 'command', command: POSIX_COMMAND, timeout: 5 };
   if (!SYNC_EVENTS.has(event)) entry.async = true;
   return entry;
@@ -171,6 +191,9 @@ module.exports = {
   MARKER,
   ALL_EVENTS,
   SYNC_EVENTS,
+  LAUNCH_EVENTS,
+  setLaunchExe,
+  winCommand,
   settingsPath,
   hookCommand,
   hookEntry,

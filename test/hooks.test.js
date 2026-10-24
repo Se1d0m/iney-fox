@@ -43,6 +43,29 @@ test('install и uninstall работают с файлом и делают ре
   assert.equal(fs.readdirSync(dir).filter((f) => f.includes('iney-backup')).length, 2);
 });
 
+test('З8: хуки начала сессии и задачи запускают Инея, если он не запущен', () => {
+  const exe = "C:\\Users\\p'q\\AppData\\Local\\Programs\\iney-fox\\Iney.exe";
+  try {
+    hooks.setLaunchExe(exe);
+    const s = hooks.addHooks({}, 'win32');
+    for (const ev of ['SessionStart', 'UserPromptSubmit']) {
+      const cmd = s.hooks[ev][0].hooks[0].command;
+      assert.match(cmd, /Start-Process -FilePath 'C:\\Users\\p''q\\AppData/, `${ev}: запуск с экранированным путём`);
+      assert.equal(s.hooks[ev][0].hooks[0].async, true, `${ev}: в фоне, Claude не ждёт`);
+    }
+    for (const ev of ['PreToolUse', 'Stop', 'PermissionRequest', 'SessionEnd']) {
+      assert.doesNotMatch(s.hooks[ev][0].hooks[0].command, /Start-Process/, `${ev}: без запуска`);
+    }
+    assert.ok(!hooks.isOutdated(s, 'win32'));
+    // Автозапуск выключили — хуки с запуском считаются устаревшими и переписываются.
+    hooks.setLaunchExe(null);
+    assert.ok(hooks.isOutdated(s, 'win32'));
+    assert.doesNotMatch(hooks.addHooks(s, 'win32').hooks.SessionStart[0].hooks[0].command, /Start-Process/);
+  } finally {
+    hooks.setLaunchExe(null);
+  }
+});
+
 test('Н6: повреждённый settings.json не трогаем и сообщаем об ошибке', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iney-'));
   const file = path.join(dir, 'settings.json');

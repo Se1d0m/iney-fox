@@ -88,8 +88,13 @@ function setCompact(on) {
   updateTray();
 }
 
-// Автозапуск вместе с Windows (только у установленного Инея, не при разработке).
+// Автозапуск (только у установленного Инея, не при разработке). Два пути:
+// 1) запись в автозагрузке Windows — но Windows иногда пропускает её при входе (24.10);
+// 2) хуки начала сессии и отправки задачи запускают Инея, если он не запущен.
 function applyAutostart() {
+  const on = Boolean(app.isPackaged && prefs.get('autostart'));
+  hooks.setLaunchExe(on ? process.execPath : null);
+  hooks.upgrade(); // переписать хуки, если путь запуска поменялся
   if (!app.isPackaged || typeof app.setLoginItemSettings !== 'function') return;
   try {
     app.setLoginItemSettings({ openAtLogin: prefs.get('autostart'), path: process.execPath });
@@ -323,10 +328,9 @@ app.on('window-all-closed', (e) => e.preventDefault());
 
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.se1d0m.iney');
-  hooks.upgrade();
   archive = new Archive(path.join(dataDir(), 'archive.json'));
   prefs = new Prefs(path.join(dataDir(), 'prefs.json'));
-  applyAutostart();
+  applyAutostart(); // в том числе обновляет хуки старой версии
   createWindow();
   createTray();
   startServer();
