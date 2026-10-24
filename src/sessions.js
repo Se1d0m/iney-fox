@@ -470,6 +470,18 @@ class Sessions {
     return true;
   }
 
+  // Вы читаете ответы в окне Claude: законченные не меньше minAgeMs назад задачи считаются
+  // просмотренными. Возвращает ID таких сессий.
+  seeFinished(now = Date.now(), minAgeMs = 0) {
+    const seen = [];
+    for (const s of this.map.values()) {
+      if (s.seen || s.taskEndedAt == null || now - s.taskEndedAt < minAgeMs) continue;
+      s.seen = true;
+      seen.push(s.id);
+    }
+    return seen;
+  }
+
   // Убирает сессии, от которых давно не было событий. Возвращает ID убранных.
   sweep(now = Date.now()) {
     const removed = [];

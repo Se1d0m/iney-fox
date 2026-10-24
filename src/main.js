@@ -5,6 +5,7 @@ const path = require('path');
 const hooks = require('./hooks');
 const { Sessions, findInterrupt, recoverFromTranscript } = require('./sessions');
 const { readTailLines } = require('./transcript');
+const { watchForeground, isClaudeWindow } = require('./foreground');
 const { Archive } = require('./archive');
 const { placeAfterResize, restoreBounds, snapToEdges, defaultBounds } = require('./geometry');
 const { Prefs } = require('./prefs');
@@ -264,6 +265,23 @@ function forLog(record) {
   return text.length > 2000 ? { ...record, tool_response: text.slice(0, 2000) + '…' } : record;
 }
 
+// Вы читаете ответ: окно Claude активно дольше SEEN_AFTER_MS — законченные задачи
+// считаются просмотренными, лисёнок перестаёт радоваться «готово» и садится отдыхать.
+const SEEN_AFTER_MS = 2500;
+let claudeFocusSince = null;
+function onForeground(win) {
+  const claude = isClaudeWindow(win);
+  if (claude && claudeFocusSince == null) claudeFocusSince = Date.now();
+  if (!claude) claudeFocusSince = null;
+}
+function seeIfReading(now = Date.now()) {
+  if (claudeFocusSince == null || now - claudeFocusSince < SEEN_AFTER_MS) return;
+  const ids = sessions.seeFinished(now, SEEN_AFTER_MS);
+  if (!ids.length) return;
+  for (const id of ids) fs.appendFile(logFile(), JSON.stringify({ received_at: new Date(now).toISOString(), session_id: id, hook_event_name: 'IneySeenInClaude' }) + '\n', () => {});
+  sendSessions();
+}
+
 // Карточки сессий без событий убираем по тайм-ауту (условие С4).
 // «Стоп» в приложении Claude не присылает событий хука, только пишет отметку
 // в файл переписки — поэтому у сессий в работе заглядываем в конец этого файла.
@@ -285,6 +303,11 @@ function startSweeper() {
     }
     if (changed) sendSessions();
   }, 2000).unref();
+  setInterval(() => seeIfReading(), 1000).unref();
+  if (!process.env.INEY_NO_FOREGROUND) {
+    const stop = watchForeground(onForeground);
+    app.on('will-quit', stop);
+  }
 }
 
 // Хук Claude Code присылает сюда JSON события. Отвечаем пустым телом:

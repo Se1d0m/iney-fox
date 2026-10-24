@@ -105,14 +105,14 @@
 @keyframes fx-bob { from { transform: translateY(0) rotate(-6deg); } to { transform: translateY(-4px) rotate(6deg); } }
 @keyframes fx-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 
-/* ---------- Готово: подпрыгивает, жмурится, виляет хвостом ---------- */
+/* ---------- Готово: подпрыгивает и виляет хвостом несколько секунд, потом сидит довольный ---------- */
 .iney-fox[data-pose="done"] .fx-eyes,
 .iney-fox[data-pose="done"] .fx-smile { display: none; }
 .iney-fox[data-pose="done"] .fx-eyes-happy,
 .iney-fox[data-pose="done"] .fx-mouth-open,
 .iney-fox[data-pose="done"] .fx-sparkles { display: inline; }
-.iney-fox[data-pose="done"] .fx-sit { animation: fx-hop .9s ease-in-out infinite; }
-.iney-fox[data-pose="done"] .fx-tail-sway { animation: fx-wag .28s ease-in-out infinite alternate; }
+.iney-fox[data-pose="done"] .fx-sit { animation: fx-hop .9s ease-in-out 7; }
+.iney-fox[data-pose="done"] .fx-tail-sway { animation: fx-wag .28s ease-in-out 0s 22 alternate, fx-sway 3.4s ease-in-out 6.2s infinite; }
 .iney-fox[data-pose="done"] .fx-ear-l { transform: rotate(5deg); }
 .iney-fox[data-pose="done"] .fx-ear-r { transform: rotate(-5deg); }
 .iney-fox .fx-spark { animation: fx-twinkle 1.4s ease-in-out infinite; }

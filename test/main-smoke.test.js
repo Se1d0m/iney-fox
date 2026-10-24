@@ -96,6 +96,7 @@ test('главный процесс запускается, трей и окно
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iney-main-'));
   const fake = fakeElectron(dir);
   process.env.INEY_CLAUDE_SETTINGS = path.join(dir, 'claude-settings.json');
+  process.env.INEY_NO_FOREGROUND = '1'; // не запускать слежение за активным окном
   const origLoad = Module._load;
   Module._load = function (request, ...rest) {
     if (request === 'electron') return fake.electron;
