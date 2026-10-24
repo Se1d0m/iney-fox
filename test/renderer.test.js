@@ -59,15 +59,22 @@ function loadWindow(archiveItems = []) {
   iney.see = (id) => calls.see.push(id);
   iney.resize = (h, w) => calls.resize.push([h, w]);
   iney.menu = () => calls.menu++;
+  calls.through = [];
+  iney.through = (on) => calls.through.push(on);
   iney.archive = async () => archiveItems;
   const context = vm.createContext({ document, window: { iney }, setInterval: () => 0, Date, console });
   context.globalThis = context;
   // Порядок как в index.html.
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['../sessions.js', 'app.js']);
+  assert.deepEqual(scripts, ['../sessions.js', '../character.js', 'skins/fox.js', 'app.js']);
   for (const src of scripts) {
     const file = path.join(__dirname, '..', 'src', 'renderer', src);
+    if (src === 'app.js') {
+      // Звук в тесте не играем, а записываем.
+      calls.sounds = [];
+      context.IneyCharacter.play = (name) => calls.sounds.push(name);
+    }
     vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: file });
   }
   return { els, handlers, calls, document };
@@ -217,4 +224,65 @@ test('в архиве видно 3 записи, остальные — по с�
   const cards = els.sessions.children;
   assert.equal(cards.filter((c) => c.className.includes('session')).length, 3);
   assert.equal(cards[cards.length - 1].textContent, 'и ещё 2');
+});
+
+test('лисёнок в окне: поза по самому важному состоянию', () => {
+  const { els, handlers } = loadWindow();
+  assert.match(els.fox.innerHTML, /class="iney-fox"/, 'рисунок вставлен');
+  handlers.onStatus({ connected: true });
+  assert.equal(els.fox.dataset.pose, 'sleeping', 'сессий нет — спит');
+  const s = new Sessions();
+  const now = Date.now();
+  s.apply({ session_id: 'a', hook_event_name: 'UserPromptSubmit', prompt: 'Тест: x' }, now);
+  s.apply({ session_id: 'a', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't', tool_input: { command: 'ls' } }, now + 100);
+  handlers.onSessions(payload(s));
+  assert.equal(els.fox.dataset.pose, 'working');
+  s.apply({ session_id: 'b', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm' } }, now + 200);
+  handlers.onSessions(payload(s));
+  assert.equal(els.fox.dataset.pose, 'waiting', '«ждёт вас» важнее «работает»');
+});
+
+test('звук: «ждёт вас» и «готово» звучат один раз, выключатель глушит', () => {
+  const { handlers, calls } = loadWindow();
+  handlers.onStatus({ connected: true });
+  handlers.onPrefs({ sound: true, compact: false });
+  const s = new Sessions();
+  const now = Date.now();
+  s.apply({ session_id: 'a', hook_event_name: 'UserPromptSubmit', prompt: 'Тест: x' }, now);
+  handlers.onSessions(payload(s)); // первое обновление — молчит
+  s.apply({ session_id: 'a', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't', tool_input: { command: 'ls' } }, now + 100);
+  handlers.onSessions(payload(s));
+  assert.deepEqual(calls.sounds, [], 'работа — без звука');
+  s.apply({ session_id: 'a', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm' } }, now + 200);
+  handlers.onSessions(payload(s));
+  handlers.onSessions(payload(s));
+  assert.deepEqual(calls.sounds, ['waiting'], 'один раз');
+  s.apply({ session_id: 'a', hook_event_name: 'Stop', last_assistant_message: 'Готово.' }, now + 300);
+  handlers.onSessions(payload(s));
+  assert.deepEqual(calls.sounds, ['waiting', 'done']);
+  handlers.onPrefs({ sound: false, compact: false });
+  s.apply({ session_id: 'a', hook_event_name: 'UserPromptSubmit', prompt: 'Тест: y' }, now + 400);
+  handlers.onSessions(payload(s));
+  s.apply({ session_id: 'a', hook_event_name: 'StopFailure', error: 'x' }, now + 500);
+  handlers.onSessions(payload(s));
+  assert.deepEqual(calls.sounds, ['waiting', 'done'], 'звук выключен');
+});
+
+test('высота окна учитывает лисёнка, в компактном виде его нет', () => {
+  const { els, handlers, calls } = loadWindow();
+  handlers.onStatus({ connected: true });
+  handlers.onPrefs({ sound: true, compact: false });
+  const full = calls.resize[calls.resize.length - 1][0];
+  assert.equal(full, els.root.offsetHeight + 16 + 100);
+  handlers.onPrefs({ sound: true, compact: true });
+  assert.equal(calls.resize[calls.resize.length - 1][0], els.root.offsetHeight + 16);
+});
+
+test('прозрачные места окна пропускают щелчки, карточка и лисёнок — нет', () => {
+  const { calls } = loadWindow();
+  const at = (solid) => ({ target: { closest: (sel) => (solid && sel.includes('.card') ? {} : null) } });
+  calls.docListeners.mousemove(at(false));
+  calls.docListeners.mousemove(at(false));
+  calls.docListeners.mousemove(at(true));
+  assert.deepEqual(calls.through, [true, false], 'переключается только при смене, без лишних сообщений');
 });

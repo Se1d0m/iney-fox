@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Иней · эскиз</title>
+  <link rel="stylesheet" href="../../src/renderer/skins/fox.css">
+  <style>
+    body { margin: 0; padding: 20px 16px 40px; background: #0f1520; color: #e8eef6; font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p.lead { color: #93a3b8; margin: 0 0 20px; max-width: 760px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; max-width: 1100px; }
+    .tile { background: #182130; border-radius: 14px; padding: 12px 12px 14px; }
+    .stage { position: relative; height: 170px; display: flex; align-items: flex-end; justify-content: center; }
+    .stage svg { width: 170px; position: relative; z-index: 1; margin-bottom: -6px; }
+    .ledge { height: 14px; background: rgba(24,32,46,.95); border-radius: 10px 10px 4px 4px; box-shadow: 0 -1px 0 rgba(255,255,255,.08) inset, 0 4px 14px rgba(0,0,0,.4); }
+    .tile h2 { font-size: 15px; margin: 10px 0 2px; }
+    .tile .what { color: #93a3b8; font-size: 13px; }
+    .tile .snd { font-size: 12px; color: #f0b35a; margin-top: 4px; }
+    .tile .snd.no { color: #5f6f85; }
+    .sizes { display: flex; gap: 24px; align-items: flex-end; margin: 28px 0 8px; flex-wrap: wrap; }
+    .sizes svg { display: block; }
+    .cap { color: #93a3b8; font-size: 12px; margin-top: 4px; }
+    .win { width: 340px; position: relative; }
+    .win svg { width: 112px; margin: 0 0 -10px 14px; position: relative; z-index: 1; }
+    .win .card { background: rgba(24,32,46,.95); border-radius: 14px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+    .win .t { font-weight: 600; } .win .s { color: #93a3b8; font-size: 12px; }
+    .win .task { background: rgba(255,255,255,.05); border-left: 3px solid #6fb4f0; border-radius: 9px; padding: 6px 9px; margin-top: 8px; font-size: 13px; }
+    select { background: #182130; color: inherit; border: 1px solid #2c3a50; border-radius: 6px; padding: 4px 6px; font: inherit; }
+  </style>
+</head>
+<body>
+  <h1>Иней · эскиз персонажа</h1>
+  <p class="lead">Девять состояний. Всё время идёт фоновая жизнь: дышит, моргает, дёргает ушами, водит хвостом. Глаза голубые.</p>
+  <div class="grid" id="grid"></div>
+
+  <div class="sizes">
+    <div class="win">
+      <div id="winFox"></div>
+      <div class="card">
+        <div class="t">Иней</div>
+        <div class="s" id="winStatus">Работает</div>
+        <div class="task">Тест: переименовать файлы</div>
+      </div>
+      <div class="cap">Как может выглядеть в окне ·
+        <select id="pick"></select>
+      </div>
+    </div>
+    <div><div id="small"></div><div class="cap">маленький, 56 px</div></div>
+  </div>
+
+  <script src="../../src/renderer/skins/fox.js"></script>
+  <script>
+    const STATES = [
+      ['sleeping', 'Спит', 'Нет сессий: лежит, свернувшись в хвост', ''],
+      ['idle', 'Отдыхает', 'Сессия ждёт задачу: сидит, хвост свешен', ''],
+      ['accepted', 'Принял задачу', 'Вы отправили задачу: встал, уши торчком', ''],
+      ['thinking', 'Думает', 'Лапка у подбородка, над головой «…»', ''],
+      ['searching', 'Ищет', 'Читает файлы или ищет: принюхивается, крутит головой', ''],
+      ['working', 'Работает', 'Пишет код или запускает команды: стучит лапками', ''],
+      ['waiting', 'Ждёт вас', 'Нужен ответ: машет лапой, «!», подсветка', 'звук: два мягких сигнала'],
+      ['done', 'Готово', 'Подпрыгивает, виляет хвостом', 'звук: короткий перелив'],
+      ['error', 'Ошибка', 'Голова набок, уши в стороны', 'звук: тихий низкий'],
+    ];
+    const make = (pose) => {
+      const box = document.createElement('div');
+      box.innerHTML = IneySkin.svg;
+      const svg = box.firstElementChild;
+      svg.dataset.pose = pose;
+      return svg;
+    };
+    const grid = document.getElementById('grid');
+    for (const [pose, name, what, snd] of STATES) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.innerHTML = `<div class="stage"></div><div class="ledge"></div><h2>${name}</h2><div class="what">${what}</div><div class="snd ${snd ? '' : 'no'}">${snd || 'без звука'}</div>`;
+      tile.querySelector('.stage').append(make(pose));
+      grid.append(tile);
+    }
+    const winFox = make('working');
+    document.getElementById('winFox').append(winFox);
+    const small = make('waiting');
+    small.style.width = '56px';
+    document.getElementById('small').append(small);
+    const pick = document.getElementById('pick');
+    for (const [pose, name] of STATES) pick.append(new Option(name, pose, pose === 'working', pose === 'working'));
+    // ?big — крупный вид для разглядывания.
+    if (location.search.includes('big')) {
+      grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
+      grid.style.maxWidth = 'none';
+      document.querySelectorAll('.stage').forEach((s) => { s.style.height = '330px'; s.querySelector('svg').style.width = '330px'; });
+      document.querySelectorAll('.tile .what, .tile .snd, .sizes').forEach((n) => n.remove());
+    }
+    pick.onchange = () => {
+      winFox.dataset.pose = pick.value;
+      small.dataset.pose = pick.value;
+      document.getElementById('winStatus').textContent = pick.selectedOptions[0].text;
+    };
+  </script>
+</body>
+</html>

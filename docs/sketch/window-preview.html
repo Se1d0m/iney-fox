@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Иней · окно (стенд)</title>
+  <style>
+    body { margin: 0; padding: 20px; background: linear-gradient(135deg, #5b7aa6, #2c3a52 60%, #b9a07a); font: 13px "Segoe UI", sans-serif; color: #fff; }
+    .grid { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+    .cap { margin: 0 0 4px 8px; text-shadow: 0 1px 2px #000; }
+    iframe { border: 0; width: 340px; height: 200px; background: transparent; display: block; }
+  </style>
+</head>
+<body>
+  <div class="grid" id="grid"></div>
+<script src="../../src/sessions.js"></script>
+<script>
+// Стенд: настоящий интерфейс окна (src/renderer/index.html) с поддельным window.iney.
+const SessionsModel = IneySessions.Sessions;
+const now = Date.now();
+function scenario(build) {
+  const s = new SessionsModel();
+  build(s, (id, e, dt) => s.apply({ session_id: id, cwd: 'C:\\Projects\\лиса', ...e }, now - 600000 + dt));
+  return { overall: s.overall(), list: s.cards(now), openCount: s.size, archiveCount: 2 };
+}
+const SCENES = [
+  ['Работает', () => scenario((s, ev) => { ev('a', { hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Тест: переименовать файлы' }, 0); ev('a', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: '1', tool_input: { command: 'npm test', description: 'Run tests' } }, 1000); })],
+  ['Ждёт вас', () => scenario((s, ev) => { ev('a', { hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Тест: удалить старые логи' }, 0); ev('a', { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'rm', description: 'Удалить логи' } }, 1000); })],
+  ['Готово', () => scenario((s, ev) => { ev('a', { hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Тест: написать письмо' }, 0); ev('a', { hook_event_name: 'Stop', last_assistant_message: 'Письмо готово и сохранено в файл.' }, 60000); })],
+  ['Думает', () => scenario((s, ev) => { ev('a', { hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Тест: план отпуска' }, 0); ev('a', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: '1', tool_input: { command: 'ls' } }, 500); ev('a', { hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: '1' }, 900); })],
+  ['Ошибка', () => scenario((s, ev) => { ev('a', { hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Тест: собрать отчёт' }, 0); ev('a', { hook_event_name: 'StopFailure', error: 'Ошибка API' }, 1000); })],
+  ['Спит', () => ({ overall: 'sleeping', list: [], openCount: 0, archiveCount: 2 })],
+  ['Компактный', () => scenario((s, ev) => { ev('a', { hook_event_name: 'UserPromptSubmit', prompt: 'x', session_title: 'Тест: переименовать файлы' }, 0); ev('a', { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_use_id: '1', tool_input: { file_path: 'a.txt' } }, 1000); }), true],
+];
+
+fetch('../../src/renderer/index.html').then((r) => r.text()).then((html) => {
+  html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '').replace('<head>', '<head><base href="/src/renderer/"><script>window.iney = parent.makeIney(frameElement);<\/script>');
+  for (const [name, make, compact] of SCENES) {
+    const box = document.createElement('div');
+    box.innerHTML = `<div class="cap">${name}</div>`;
+    const f = document.createElement('iframe');
+    f.dataset.scene = name;
+    f.scene = { make, compact };
+    f.srcdoc = html;
+    box.append(f);
+    document.getElementById('grid').append(box);
+  }
+});
+
+window.makeIney = (frame) => {
+  const h = {};
+  const on = (k) => (cb) => (h[k] = cb);
+  const api = {
+    onSessions: on('s'), onStatus: on('st'), onError: on('e'), onShowArchive: on('a'), onPrefs: on('p'),
+    connect() {}, hide() {}, see() {}, archive: async () => [], menu() {}, through() {}, compact() {},
+    resize(height, width) { frame.style.height = height + 'px'; frame.style.width = width + 'px'; },
+    ready() {
+      h.p && h.p({ sound: false, compact: Boolean(frame.scene.compact) });
+      h.st({ connected: true });
+      h.s(frame.scene.make());
+    },
+  };
+  return api;
+};
+</script>
+</body>
+</html>

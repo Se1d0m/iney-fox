@@ -13,5 +13,7 @@ contextBridge.exposeInMainWorld('iney', {
   resize: (height, width) => ipcRenderer.send('iney:resize', height, width),
   compact: (on) => ipcRenderer.send('iney:compact', on),
   menu: () => ipcRenderer.send('iney:menu'),
+  // Пустые прозрачные места окна пропускают мышь к окнам под ним.
+  through: (on) => ipcRenderer.send('iney:through', on),
   ready: () => ipcRenderer.send('iney:ready'),
 });

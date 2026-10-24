@@ -1,10 +1,15 @@
-// Окно Инея: карточки задач, которые идут или закончились и ещё не просмотрены,
-// и архив законченных задач. Лисёнок и анимации появятся на этапах 2–3.
+// Окно Инея: лисёнок над карточкой, карточки задач, которые идут или закончились
+// и ещё не просмотрены, и архив законченных задач.
 
 // sessions.js подключён обычным скриптом, его имена уже в общей области окна:
 // берём их через IneySessions, не объявляя повторно.
 const $ = (id) => document.getElementById(id);
 const ui = globalThis.IneySessions;
+// Персонаж: поза по состоянию и звуки (src/character.js), рисунок — скин (skins/fox.js).
+const character = globalThis.IneyCharacter;
+const skin = globalThis.IneySkin;
+// Лисёнок над карточкой: высота 112 px, на 12 px заходит на карточку (см. index.html).
+const FOX_HEIGHT = 100;
 // Окно не должно сильно раздуваться: не больше трёх карточек и трёх записей архива.
 const MAX_CARDS = 3;
 const MAX_ARCHIVE = 3;
@@ -26,6 +31,20 @@ let archiveItems = [];
 let showAllArchive = false;
 let prefs = { sound: true, compact: false };
 const openEntries = new Set();
+// Состояния карточек при прошлом обновлении: звук — только при смене состояния.
+let lastStates = null;
+
+// Лисёнок: рисунок вставляется один раз, дальше меняется только поза.
+const foxBox = $('fox');
+if (foxBox && skin) foxBox.innerHTML = skin.svg;
+
+function setPose(state) {
+  const pose = character.poseFor(state);
+  if (!foxBox) return;
+  foxBox.dataset.pose = pose;
+  const svg = foxBox.querySelector?.('svg');
+  if (svg) svg.setAttribute('data-pose', pose);
+}
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -115,6 +134,7 @@ function archiveEntry(r, i) {
 
 function render() {
   const { overall, list, openCount, archiveCount } = current;
+  setPose(connected ? overall : 'sleeping');
   const compact = Boolean(prefs.compact);
   document.body.className = compact ? 'compact' : '';
   $('compactBtn').textContent = compact ? '▢' : '–';
@@ -173,7 +193,8 @@ function render() {
 // Окно подстраивает высоту под содержимое.
 function fit() {
   const root = $('root');
-  if (root && typeof root.offsetHeight === 'number') window.iney.resize(root.offsetHeight + 16, prefs.compact ? COMPACT_WIDTH : WIDTH);
+  const fox = prefs.compact ? 0 : FOX_HEIGHT;
+  if (root && typeof root.offsetHeight === 'number') window.iney.resize(root.offsetHeight + 16 + fox, prefs.compact ? COMPACT_WIDTH : WIDTH);
 }
 
 // Время работы тикает без новых событий.
@@ -189,6 +210,10 @@ window.iney.onStatus((st) => {
 
 window.iney.onSessions((data) => {
   current = data;
+  // Звук: «ждёт вас», «готово», тихий на ошибку — только когда задача перешла в это состояние.
+  const sound = character.soundFor(lastStates, data.list, prefs.sound);
+  lastStates = character.stateMap(data.list);
+  if (sound) character.play(sound);
   if (view === 'archive' && data.archiveCount !== archiveItems.length) loadArchive();
   else render();
 });
@@ -232,6 +257,16 @@ $('toggleArchive').addEventListener('click', () => {
 document.addEventListener?.('contextmenu', (ev) => {
   ev.preventDefault();
   window.iney.menu?.();
+});
+
+// Прозрачные места окна (вокруг лисёнка) пропускают щелчки к окнам под ним.
+let through = false;
+document.addEventListener?.('mousemove', (ev) => {
+  const t = ev.target;
+  const solid = Boolean(t && t.closest && t.closest('.card, .fx-sit, .fx-curl'));
+  if (solid === !through) return;
+  through = !solid;
+  window.iney.through?.(through);
 });
 
 $('connect').addEventListener('click', () => window.iney.connect());

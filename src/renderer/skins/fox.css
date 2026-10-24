@@ -1,0 +1,142 @@
+/* Скин «Иней»: позы и фоновая жизнь. Поза — атрибут data-pose у svg.iney-fox. */
+
+.iney-fox { display: block; overflow: visible; }
+.iney-fox * { transform-box: view-box; }
+.iney-fox .fx-glow, .iney-fox .fx-props { pointer-events: none; }
+
+/* Точки вращения частей (в единицах рисунка). */
+.iney-fox .fx-sit, .iney-fox .fx-bodyall { transform-origin: 80px 154px; }
+.iney-fox .fx-head { transform-origin: 80px 98px; }
+.iney-fox .fx-nose { transform-origin: 80px 84.6px; }
+.iney-fox .fx-ear-l, .iney-fox .fx-ear-l .fx-twitch { transform-origin: 66px 58px; }
+.iney-fox .fx-ear-r, .iney-fox .fx-ear-r .fx-twitch { transform-origin: 94px 58px; }
+.iney-fox .fx-tail, .iney-fox .fx-tail-sway { transform-origin: 100px 146px; }
+.iney-fox .fx-curl-breath { transform-origin: 90px 156px; }
+.iney-fox .fx-wave { transform-origin: 104.6px 99px; }
+.iney-fox .fx-bang { transform-origin: 136px 22px; }
+.iney-fox .fx-sit, .iney-fox .fx-head, .iney-fox .fx-ear, .iney-fox .fx-tail, .iney-fox .fx-look, .iney-fox .fx-leg {
+  transition: transform .35s ease;
+}
+
+/* Что по умолчанию спрятано: показывают позы. */
+.iney-fox .fx-curl, .iney-fox .fx-keyboard, .iney-fox .fx-paw-chin, .iney-fox .fx-paw-wave,
+.iney-fox .fx-eyes-happy, .iney-fox .fx-brows, .iney-fox .fx-mouth-open, .iney-fox .fx-frown,
+.iney-fox .fx-sniff, .iney-fox .fx-glow, .iney-fox .fx-props > * { display: none; }
+
+/* ---------- Фоновая жизнь: дышит, моргает, дёргает ушами, водит хвостом ---------- */
+.iney-fox .fx-bodyall { animation: fx-breath 3.6s ease-in-out infinite; }
+.iney-fox .fx-eye { animation: fx-blink 5.3s infinite; }
+.iney-fox .fx-ear-l .fx-twitch { animation: fx-twitch-l 6.7s infinite; }
+.iney-fox .fx-ear-r .fx-twitch { animation: fx-twitch-r 9.1s infinite 1.3s; }
+.iney-fox .fx-tail-sway { animation: fx-sway 3.4s ease-in-out infinite; }
+.iney-fox .fx-curl-breath { animation: fx-breath-deep 4.4s ease-in-out infinite; }
+
+@keyframes fx-breath { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.016); } }
+@keyframes fx-breath-deep { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.01, 1.035); } }
+@keyframes fx-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(.08); } }
+@keyframes fx-twitch-l { 0%, 84%, 100% { transform: rotate(0); } 87% { transform: rotate(-8deg); } 90% { transform: rotate(0); } 92% { transform: rotate(-4deg); } 95% { transform: rotate(0); } }
+@keyframes fx-twitch-r { 0%, 88%, 100% { transform: rotate(0); } 91% { transform: rotate(8deg); } 94% { transform: rotate(0); } }
+@keyframes fx-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg); } }
+
+/* ---------- Спит: свернулся клубком ---------- */
+.iney-fox[data-pose="sleeping"] .fx-sit { display: none; }
+.iney-fox[data-pose="sleeping"] .fx-curl,
+.iney-fox[data-pose="sleeping"] .fx-zzz { display: inline; }
+.iney-fox .fx-z { opacity: 0; animation: fx-z 3.6s ease-out infinite; }
+.iney-fox .fx-z2 { animation-delay: 1.2s; }
+.iney-fox .fx-z3 { animation-delay: 2.4s; }
+@keyframes fx-z { 0% { opacity: 0; transform: translate(-6px, 8px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, -10px); } }
+
+/* ---------- Отдыхает: сидит спокойно, хвост медленно ---------- */
+.iney-fox[data-pose="idle"] .fx-tail-sway { animation-duration: 5s; }
+.iney-fox[data-pose="idle"] .fx-tail { transform: rotate(6deg); }
+
+/* ---------- Принял задачу: привстал, уши торчком ---------- */
+.iney-fox[data-pose="accepted"] .fx-sit { transform: translateY(-4px) scaleY(1.02); }
+.iney-fox[data-pose="accepted"] .fx-ear-l { transform: rotate(6deg) scale(1.08); }
+.iney-fox[data-pose="accepted"] .fx-ear-r { transform: rotate(-6deg) scale(1.08); }
+.iney-fox[data-pose="accepted"] .fx-tail { transform: rotate(-8deg); }
+
+/* ---------- Думает: лапка у подбородка, «…» ---------- */
+.iney-fox[data-pose="thinking"] .fx-leg-r { display: none; }
+.iney-fox[data-pose="thinking"] .fx-paw-chin,
+.iney-fox[data-pose="thinking"] .fx-think { display: inline; }
+.iney-fox[data-pose="thinking"] .fx-head { transform: rotate(-6deg); }
+.iney-fox[data-pose="thinking"] .fx-look { transform: translate(1.4px, -1.8px); }
+.iney-fox .fx-dot { animation: fx-dot 1.4s infinite; }
+.iney-fox .fx-dot2 { animation-delay: .2s; }
+.iney-fox .fx-dot3 { animation-delay: .4s; }
+@keyframes fx-dot { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+
+/* ---------- Ищет: принюхивается, крутит головой ---------- */
+.iney-fox[data-pose="searching"] .fx-sniff { display: inline; animation: fx-fade .8s infinite; }
+.iney-fox[data-pose="searching"] .fx-head { animation: fx-look 2.4s ease-in-out infinite; }
+.iney-fox[data-pose="searching"] .fx-look { animation: fx-look-eyes 2.4s ease-in-out infinite; }
+.iney-fox[data-pose="searching"] .fx-nose { animation: fx-sniff .4s ease-in-out infinite; }
+.iney-fox[data-pose="searching"] .fx-ear-l { transform: rotate(4deg); }
+.iney-fox[data-pose="searching"] .fx-ear-r { transform: rotate(-4deg); }
+@keyframes fx-look { 0%, 100% { transform: rotate(-8deg) translateX(-2px); } 50% { transform: rotate(8deg) translateX(2px); } }
+@keyframes fx-look-eyes { 0%, 100% { transform: translateX(-1.6px); } 50% { transform: translateX(1.6px); } }
+@keyframes fx-sniff { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18, .88); } }
+@keyframes fx-fade { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+
+/* ---------- Работает: стучит лапками по клавиатуре ---------- */
+.iney-fox[data-pose="working"] .fx-keyboard { display: inline; }
+.iney-fox[data-pose="working"] .fx-head { transform: rotate(3deg) translateY(1.5px); }
+.iney-fox[data-pose="working"] .fx-look { transform: translateY(1.8px); }
+.iney-fox[data-pose="working"] .fx-leg-l { animation: fx-tap .3s ease-in-out infinite alternate; }
+.iney-fox[data-pose="working"] .fx-leg-r { animation: fx-tap .3s ease-in-out infinite alternate-reverse; }
+@keyframes fx-tap { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+
+/* ---------- Ждёт вас: машет лапой, «!», подсветка ---------- */
+.iney-fox[data-pose="waiting"] .fx-leg-r,
+.iney-fox[data-pose="waiting"] .fx-smile { display: none; }
+.iney-fox[data-pose="waiting"] .fx-paw-wave,
+.iney-fox[data-pose="waiting"] .fx-mouth-open,
+.iney-fox[data-pose="waiting"] .fx-bang,
+.iney-fox[data-pose="waiting"] .fx-glow { display: inline; }
+.iney-fox[data-pose="waiting"] .fx-wave { animation: fx-wave .6s ease-in-out infinite alternate; }
+.iney-fox[data-pose="waiting"] .fx-bang { animation: fx-bob .9s ease-in-out infinite alternate; }
+.iney-fox[data-pose="waiting"] .fx-glow { animation: fx-pulse 1.6s ease-in-out infinite; }
+.iney-fox[data-pose="waiting"] .fx-ear-l { transform: rotate(5deg) scale(1.06); }
+.iney-fox[data-pose="waiting"] .fx-ear-r { transform: rotate(-5deg) scale(1.06); }
+.iney-fox[data-pose="waiting"] .fx-head { transform: rotate(-4deg); }
+@keyframes fx-wave { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+@keyframes fx-bob { from { transform: translateY(0) rotate(-6deg); } to { transform: translateY(-4px) rotate(6deg); } }
+@keyframes fx-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
+/* ---------- Готово: подпрыгивает, жмурится, виляет хвостом ---------- */
+.iney-fox[data-pose="done"] .fx-eyes,
+.iney-fox[data-pose="done"] .fx-smile { display: none; }
+.iney-fox[data-pose="done"] .fx-eyes-happy,
+.iney-fox[data-pose="done"] .fx-mouth-open,
+.iney-fox[data-pose="done"] .fx-sparkles { display: inline; }
+.iney-fox[data-pose="done"] .fx-sit { animation: fx-hop .9s ease-in-out infinite; }
+.iney-fox[data-pose="done"] .fx-tail-sway { animation: fx-wag .28s ease-in-out infinite alternate; }
+.iney-fox[data-pose="done"] .fx-ear-l { transform: rotate(5deg); }
+.iney-fox[data-pose="done"] .fx-ear-r { transform: rotate(-5deg); }
+.iney-fox .fx-spark { animation: fx-twinkle 1.4s ease-in-out infinite; }
+@keyframes fx-hop {
+  0%, 100% { transform: translateY(0) scale(1.03, .97); }
+  15% { transform: translateY(0) scale(1, 1); }
+  45% { transform: translateY(-12px) scale(.98, 1.02); }
+  75% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes fx-wag { from { transform: rotate(-12deg); } to { transform: rotate(10deg); } }
+@keyframes fx-twinkle { 0%, 100% { opacity: .2; transform: scale(.5); } 50% { opacity: 1; transform: scale(1.1); } }
+
+/* ---------- Ошибка: голова набок, уши в стороны ---------- */
+.iney-fox[data-pose="error"] .fx-smile { display: none; }
+.iney-fox[data-pose="error"] .fx-brows,
+.iney-fox[data-pose="error"] .fx-frown,
+.iney-fox[data-pose="error"] .fx-sweat { display: inline; }
+.iney-fox[data-pose="error"] .fx-head { transform: rotate(10deg); }
+.iney-fox[data-pose="error"] .fx-ear-l { transform: rotate(-30deg) translateY(3px); }
+.iney-fox[data-pose="error"] .fx-ear-r { transform: rotate(30deg) translateY(3px); }
+.iney-fox[data-pose="error"] .fx-look { transform: translateY(1.4px); }
+.iney-fox[data-pose="error"] .fx-tail { transform: rotate(24deg); }
+.iney-fox[data-pose="error"] .fx-tail-sway { animation-duration: 6s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .iney-fox * { animation: none !important; }
+}

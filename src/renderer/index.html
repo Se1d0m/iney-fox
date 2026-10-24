@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
   <title>Иней</title>
+  <link rel="stylesheet" href="skins/fox.css">
   <style>
     :root {
       --card: rgba(24, 32, 46, 0.95);
@@ -97,10 +98,19 @@
     body.compact[data-state="done"] header .status { color: var(--ok); }
     body.compact[data-state="error"] header .status { color: var(--bad); }
     body.compact #setup, body.compact #error, body.compact #now, body.compact #archiveView, body.compact footer { display: none !important; }
+    /* Лисёнок сидит на верхней кромке окна, лапы стоят на карточке. */
+    #fox { height: 112px; width: 102px; margin: 0 0 -12px 14px; position: relative; z-index: 1; }
+    #fox svg { height: 112px; width: auto; }
+    header img { display: none; }
+    .card { position: relative; transition: box-shadow .3s; }
+    body[data-state="waiting"] .card { box-shadow: 0 0 0 1.5px rgba(240,179,90,.65), 0 4px 18px rgba(240,179,90,.28); }
+    body.compact #fox { display: none; }
+    body.compact header img { display: block; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
+  <div id="fox"></div>
   <div class="card" id="root">
     <header>
       <img src="../../assets/icon.png" alt="">
@@ -132,6 +142,8 @@
     </footer>
   </div>
   <script src="../sessions.js"></script>
+  <script src="../character.js"></script>
+  <script src="skins/fox.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

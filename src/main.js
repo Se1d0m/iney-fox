@@ -23,7 +23,7 @@ const WIDTH = 340;
 const HEIGHT = 120; // начальная высота; дальше окно подстраивается под содержимое
 const COMPACT_MIN = 36; // компактный вид — одна строка
 const COMPACT_MIN_W = 200;
-const MAX_HEIGHT = 560;
+const MAX_HEIGHT = 660; // с лисёнком над карточкой
 
 let win = null;
 let tray = null;
@@ -345,6 +345,11 @@ app.whenReady().then(() => {
   ipcMain.handle('iney:archive', () => archive.list());
   ipcMain.on('iney:resize', (_e, height, width) => resizeTo(Number(height) || HEIGHT, Number(width) || WIDTH));
   ipcMain.on('iney:compact', (_e, on) => setCompact(on));
+  // Над прозрачными местами (вокруг лисёнка) окно пропускает щелчки к окнам под ним,
+  // но продолжает получать движение мыши, чтобы вернуть щелчки над карточкой и лисёнком.
+  ipcMain.on('iney:through', (_e, on) => {
+    if (win && !win.isDestroyed()) win.setIgnoreMouseEvents?.(Boolean(on), { forward: true });
+  });
   // Правый щелчок по окну — то же меню, что в трее: в игре на весь экран трея не видно.
   ipcMain.on('iney:menu', () => {
     if (win && !win.isDestroyed()) Menu.buildFromTemplate(trayTemplate()).popup({ window: win });
