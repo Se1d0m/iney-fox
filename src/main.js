@@ -265,18 +265,28 @@ function forLog(record) {
   return text.length > 2000 ? { ...record, tool_response: text.slice(0, 2000) + '…' } : record;
 }
 
-// Вы читаете ответ: окно Claude активно дольше SEEN_AFTER_MS — законченные задачи
-// считаются просмотренными, лисёнок перестаёт радоваться «готово» и садится отдыхать.
-const SEEN_AFTER_MS = 2500;
+// Вы читаете ответ: окно Claude активно не меньше FOCUS_MS — законченные задачи считаются
+// просмотренными, лисёнок перестаёт радоваться «готово» и садится отдыхать.
+// Но сначала он радуется хотя бы JOY_MS (если вы и так были в чате, когда Claude закончил).
+const FOCUS_MS = 2500;
+const JOY_MS = 6000;
 let claudeFocusSince = null;
+function logEvent(name, extra = {}) {
+  fs.appendFile(logFile(), JSON.stringify({ received_at: new Date().toISOString(), hook_event_name: name, ...extra }) + '\n', () => {});
+}
 function onForeground(win) {
   const claude = isClaudeWindow(win);
-  if (claude && claudeFocusSince == null) claudeFocusSince = Date.now();
-  if (!claude) claudeFocusSince = null;
+  if (claude && claudeFocusSince == null) {
+    claudeFocusSince = Date.now();
+    logEvent('IneyClaudeFocus', { window: win.name });
+  } else if (!claude && claudeFocusSince != null) {
+    claudeFocusSince = null;
+    logEvent('IneyClaudeBlur', { window: win.name });
+  }
 }
 function seeIfReading(now = Date.now()) {
-  if (claudeFocusSince == null || now - claudeFocusSince < SEEN_AFTER_MS) return;
-  const ids = sessions.seeFinished(now, SEEN_AFTER_MS);
+  if (claudeFocusSince == null || now - claudeFocusSince < FOCUS_MS) return;
+  const ids = sessions.seeFinished(now, JOY_MS);
   if (!ids.length) return;
   for (const id of ids) fs.appendFile(logFile(), JSON.stringify({ received_at: new Date(now).toISOString(), session_id: id, hook_event_name: 'IneySeenInClaude' }) + '\n', () => {});
   sendSessions();
