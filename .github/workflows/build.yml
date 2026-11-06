@@ -38,9 +38,26 @@ jobs:
         run: node scripts/codex-hook-smoke.js
       - run: npm run dist
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # квота Actions не должна блокировать сохранение готовой сборки в релиз
         with:
           name: Iney-Setup
           path: dist/*.exe
+      - name: Сохранить тестовую сборку в черновик релиза
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIEW_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_TAG: codex-preview-pr-${{ github.event.pull_request.number }}
+        run: |
+          if ! gh release view "$PREVIEW_TAG" >/dev/null 2>&1; then
+            gh release create "$PREVIEW_TAG" --draft --prerelease \
+              --target "$PREVIEW_SHA" \
+              --title "Иней + Codex: тестовая сборка" \
+              --notes "Черновик для проверки поддержки Codex. Стабильный релиз latest-build не изменён. После установки подключите Codex в меню Инея и подтвердите доверие хукам в Codex Settings → Hooks."
+          fi
+          test "$(gh release view "$PREVIEW_TAG" --json isDraft --jq .isDraft)" = "true"
+          gh release upload "$PREVIEW_TAG" dist/*.exe --clobber
       # Свежая сборка всегда лежит в релизе latest-build: одна постоянная ссылка на последний .exe
       - name: Обновить релиз latest-build
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
