@@ -29,7 +29,7 @@ const PRIORITY = { waiting: 0, working: 1, searching: 1, thinking: 1, accepted: 
 const ACTIVE = new Set(['accepted', 'thinking', 'searching', 'working', 'waiting']);
 
 const SEARCH_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'ToolSearch', 'NotebookRead']);
-const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'request_user_input', 'request_user_input_async']);
 const WAIT_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
 // Инструменты плана: план приложения Claude (вкладка Code) и список задач консольного Claude Code.
 const isPlanTool = (name) => name === 'TodoWrite' || /(^|__)update_plan$/.test(String(name || ''));
@@ -69,6 +69,7 @@ function activityText(tool, input = {}) {
     case 'Write':
       return file ? `Создаёт ${file}` : 'Создаёт файл';
     case 'Edit':
+    case 'apply_patch':
     case 'MultiEdit':
     case 'NotebookEdit':
       return file ? `Правит ${file}` : 'Правит файл';
@@ -86,9 +87,11 @@ function activityText(tool, input = {}) {
       return host ? `Читает страницу ${host}` : 'Читает страницу';
     }
     case 'Bash':
+    case 'exec_command':
     case 'PowerShell':
       return desc ? `Команда: ${desc}` : 'Выполняет команду';
     case 'Agent':
+    case 'spawn_agent':
     case 'Task':
       return desc ? `Помощник: ${desc}` : 'Запустил помощника';
     case 'ToolSearch':
@@ -96,6 +99,8 @@ function activityText(tool, input = {}) {
     case 'Skill':
       return input.skill ? `Навык: ${input.skill}` : 'Использует навык';
     case 'AskUserQuestion':
+    case 'request_user_input':
+    case 'request_user_input_async':
       return 'Задаёт вопрос';
     default:
       if (isPlanTool(tool)) return 'Обновляет план';
@@ -110,15 +115,18 @@ function activityText(tool, input = {}) {
 }
 
 function questionText(e) {
-  const q = e.tool_input?.questions?.[0]?.question;
+  const q = e.tool_input?.questions?.[0]?.question || e.tool_input?.questions?.[0]?.title;
   if (q) return clip(q);
   if (e.tool_name === 'ExitPlanMode') return 'План готов, нужно ваше одобрение';
-  return 'Claude задал вопрос';
+  return e.iney_provider === 'codex' ? 'Codex задал вопрос' : 'Claude задал вопрос';
 }
 
 // Новый план после вызова инструмента плана. План — массив { content, status }.
 function nextPlan(plan, tool, input) {
   input = input || {};
+  if (isPlanTool(tool) && Array.isArray(input.plan)) {
+    return input.plan.map(t => ({ content: clip(t.step, 160), status: t.status || 'pending' }));
+  }
   if (tool === 'TodoWrite' && Array.isArray(input.todos)) {
     return input.todos.map((t) => ({
       content: clip(t.status === 'in_progress' ? t.activeForm || t.content : t.content, 160),
@@ -220,6 +228,11 @@ class Sessions {
   // Применяет одно событие хука. Возвращает true, если что-то поменялось.
   apply(e, now = eventTime(e)) {
     if (!e || !e.session_id || !e.hook_event_name) return false;
+    if (e.iney_provider === 'codex') {
+      // Codex has turn_id instead of prompt_id. Namespacing also keeps archives independent.
+      e = { ...e, session_id: `codex:${e.session_id}`, prompt_id: e.turn_id || e.prompt_id, transcript_path: null };
+      if (e.agent_id) return false; // subagent completion must not finish the parent task
+    }
     const name = e.hook_event_name;
     if (name === 'SessionEnd') {
       const s = this.map.get(e.session_id);
@@ -236,6 +249,7 @@ class Sessions {
     if (!s) {
       s = {
         id: e.session_id,
+        provider: e.iney_provider || 'claude',
         cwd: e.cwd || '',
         project: projectName(e.cwd),
         startedAt: now,
@@ -278,6 +292,8 @@ class Sessions {
     // Хуки работают в фоне и могут прийти не по порядку: PostToolUse раньше PreToolUse,
     // события инструментов после Stop. Такие опоздавшие события состояние не меняют.
     const late =
+      (e.iney_provider === 'codex' && name !== 'UserPromptSubmit' && e.prompt_id &&
+        ((s.promptId && e.prompt_id !== s.promptId) || s.donePromptId === e.prompt_id)) ||
       (e.tool_use_id && name === 'PreToolUse' && s.finishedTools.has(e.tool_use_id)) ||
       (s.donePromptId && e.prompt_id === s.donePromptId && name !== 'Stop' && name !== 'UserPromptSubmit');
     if (late) return true;
@@ -309,7 +325,7 @@ class Sessions {
         if (prompt) {
           // Новая задача от вас: старый план и итог больше не относятся к делу.
           s.prompt = clip(taskText(prompt), 500);
-          if (!s.title) {
+          if (!s.title || (s.provider === 'codex' && s.titleFromPrompt)) {
             // Временное название из запроса — до настоящего названия сессии.
             s.title = clip(taskText(prompt) || 'Задача от другой сессии', 100);
             s.titleFromPrompt = true;
@@ -346,7 +362,7 @@ class Sessions {
           if (s.finishedTools.size > 500) s.finishedTools.delete(s.finishedTools.values().next().value);
         }
         if (name === 'PostToolUseFailure' && e.is_interrupt) this.interrupt(s.id, now);
-        else set('thinking');
+        else if (e.tool_name !== 'request_user_input_async') set('thinking');
         break;
       case 'PermissionRequest':
         // В приложении Claude вопрос AskUserQuestion тоже приходит как PermissionRequest.
@@ -364,6 +380,13 @@ class Sessions {
       case 'PreCompact':
         s.activity = 'Сжимает контекст';
         set('thinking');
+        break;
+      case 'PostCompact':
+        s.activity = '';
+        set('thinking');
+        break;
+      case 'Interrupt':
+        this.interrupt(s.id, now);
         break;
       case 'Stop':
         s.resultFull = keepLines(e.last_assistant_message, 2000);
@@ -472,10 +495,10 @@ class Sessions {
 
   // Вы читаете ответы в окне Claude: законченные не меньше minAgeMs назад задачи считаются
   // просмотренными. Возвращает ID таких сессий.
-  seeFinished(now = Date.now(), minAgeMs = 0) {
+  seeFinished(now = Date.now(), minAgeMs = 0, provider = null) {
     const seen = [];
     for (const s of this.map.values()) {
-      if (s.seen || s.taskEndedAt == null || now - s.taskEndedAt < minAgeMs) continue;
+      if ((provider && s.provider !== provider) || s.seen || s.taskEndedAt == null || now - s.taskEndedAt < minAgeMs) continue;
       s.seen = true;
       seen.push(s.id);
     }

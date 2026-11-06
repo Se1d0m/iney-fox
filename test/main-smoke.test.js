@@ -96,6 +96,7 @@ test('главный процесс запускается, трей и окно
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iney-main-'));
   const fake = fakeElectron(dir);
   process.env.INEY_CLAUDE_SETTINGS = path.join(dir, 'claude-settings.json');
+  process.env.INEY_CODEX_HOOKS = path.join(dir, 'codex-hooks.json');
   process.env.INEY_NO_FOREGROUND = '1'; // не запускать слежение за активным окном
   const origLoad = Module._load;
   Module._load = function (request, ...rest) {
@@ -129,6 +130,12 @@ test('главный процесс запускается, трей и окно
       assert.ok(labels.includes(want), `в трее есть «${want}»`);
     }
     const item = (label) => fake.menu().find((i) => i.label === label);
+    const codexLabel = 'Подключён к Codex (проверьте хуки в Codex)';
+    item(codexLabel).click();
+    assert.equal(item(codexLabel).checked, true);
+    assert.ok(fs.existsSync(process.env.INEY_CODEX_HOOKS));
+    item(codexLabel).click();
+    assert.equal(item(codexLabel).checked, false);
     item('Звук').click();
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'prefs.json'), 'utf8')).sound, false);
     assert.equal(item('Звук').checked, false, 'меню обновилось');
@@ -174,5 +181,6 @@ test('главный процесс запускается, трей и окно
     Module._load = origLoad;
     require('http').Server.prototype.listen = origListen;
     delete process.env.INEY_CLAUDE_SETTINGS;
+    delete process.env.INEY_CODEX_HOOKS;
   }
 });

@@ -1,7 +1,7 @@
 {
   "name": "iney-fox",
   "productName": "Iney",
-  "version": "0.4.2",
+  "version": "0.4.3-codex.1",
   "description": "Иней — белый лисёнок поверх окон, показывает статус Claude Code",
   "main": "src/main.js",
   "author": "Se1d0m",

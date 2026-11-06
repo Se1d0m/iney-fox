@@ -157,7 +157,7 @@ function render() {
         ? ui.STATES[overall]
         : openCount
           ? 'Отдыхает'
-          : 'Спит, жду сессий Claude Code';
+          : 'Спит, жду сессий';
   document.body.dataset.state = overall;
   $('now').hidden = inArchive;
   $('archiveView').hidden = !inArchive;
@@ -270,6 +270,7 @@ document.addEventListener?.('mousemove', (ev) => {
 });
 
 $('connect').addEventListener('click', () => window.iney.connect());
+$('connectCodex').addEventListener('click', () => window.iney.connect('codex'));
 $('hide').addEventListener('click', () => window.iney.hide());
 
 window.iney.ready();

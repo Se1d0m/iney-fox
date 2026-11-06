@@ -3,9 +3,10 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const hooks = require('./hooks');
+const codexHooks = require('./codex-hooks');
 const { Sessions, findInterrupt, recoverFromTranscript } = require('./sessions');
 const { readTailLines } = require('./transcript');
-const { watchForeground, isClaudeWindow } = require('./foreground');
+const { watchForeground, isClaudeWindow, isCodexWindow } = require('./foreground');
 const { Archive } = require('./archive');
 const { placeAfterResize, restoreBounds, snapToEdges, defaultBounds } = require('./geometry');
 const { Prefs } = require('./prefs');
@@ -159,12 +160,13 @@ function toggleWindow() {
   updateTray();
 }
 
-function setConnected(on) {
+function setConnected(on, provider = 'claude') {
+  const integration = provider === 'codex' ? codexHooks : hooks;
   try {
-    if (on) hooks.install();
-    else hooks.uninstall();
+    if (on) integration.install();
+    else integration.uninstall();
   } catch (err) {
-    send('iney:error', `Не удалось изменить настройки Claude Code: ${err.message}`);
+    send('iney:error', `Не удалось изменить настройки ${provider === 'codex' ? 'Codex' : 'Claude Code'}: ${err.message}`);
   }
   sendStatus();
   updateTray();
@@ -210,6 +212,12 @@ function trayTemplate() {
       checked: connected,
       click: () => setConnected(!connected),
     },
+    {
+      label: 'Подключён к Codex (проверьте хуки в Codex)',
+      type: 'checkbox',
+      checked: codexHooks.installed(),
+      click: () => setConnected(!codexHooks.installed(), 'codex'),
+    },
     { label: 'Открыть журнал событий', click: () => shell.showItemInFolder(logFile()) },
     { type: 'separator' },
     { label: 'Выход', click: () => app.quit() },
@@ -242,7 +250,7 @@ function send(channel, payload) {
 }
 
 function sendStatus() {
-  send('iney:status', { connected: hooks.installed(), settingsPath: hooks.settingsPath() });
+  send('iney:status', { connected: hooks.installed() || codexHooks.installed(), codex: codexHooks.installed(), settingsPath: hooks.settingsPath() });
   send('iney:prefs', prefs.all());
   sendSessions();
 }
@@ -271,10 +279,13 @@ function forLog(record) {
 const FOCUS_MS = 2500;
 const JOY_MS = 6000;
 let claudeFocusSince = null;
+let codexFocusSince = null;
 function logEvent(name, extra = {}) {
   fs.appendFile(logFile(), JSON.stringify({ received_at: new Date().toISOString(), hook_event_name: name, ...extra }) + '\n', () => {});
 }
 function onForeground(win) {
+  if (isCodexWindow(win)) codexFocusSince ??= Date.now();
+  else codexFocusSince = null;
   const claude = isClaudeWindow(win);
   if (claude && claudeFocusSince == null) {
     claudeFocusSince = Date.now();
@@ -285,8 +296,9 @@ function onForeground(win) {
   }
 }
 function seeIfReading(now = Date.now()) {
-  if (claudeFocusSince == null || now - claudeFocusSince < FOCUS_MS) return;
-  const ids = sessions.seeFinished(now, JOY_MS);
+  const ids = [];
+  if (claudeFocusSince != null && now - claudeFocusSince >= FOCUS_MS) ids.push(...sessions.seeFinished(now, JOY_MS, 'claude'));
+  if (codexFocusSince != null && now - codexFocusSince >= FOCUS_MS) ids.push(...sessions.seeFinished(now, JOY_MS, 'codex'));
   if (!ids.length) return;
   for (const id of ids) fs.appendFile(logFile(), JSON.stringify({ received_at: new Date(now).toISOString(), session_id: id, hook_event_name: 'IneySeenInClaude' }) + '\n', () => {});
   sendSessions();
@@ -368,7 +380,7 @@ app.whenReady().then(() => {
   createTray();
   startServer();
   startSweeper();
-  ipcMain.handle('iney:connect', () => setConnected(true));
+  ipcMain.handle('iney:connect', (_e, provider) => setConnected(true, provider));
   ipcMain.handle('iney:hide', () => toggleWindow());
   ipcMain.on('iney:ready', sendStatus);
   // Вы посмотрели законченную задачу — карточка уходит в архив.

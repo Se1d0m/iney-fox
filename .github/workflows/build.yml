@@ -3,6 +3,7 @@ name: Сборка установщика
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -33,6 +34,8 @@ jobs:
       - run: npm ci
       - name: Проверить хук в PowerShell
         run: node scripts/hook-smoke.js
+      - name: Проверить хук Codex
+        run: node scripts/codex-hook-smoke.js
       - run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
@@ -40,6 +43,7 @@ jobs:
           path: dist/*.exe
       # Свежая сборка всегда лежит в релизе latest-build: одна постоянная ссылка на последний .exe
       - name: Обновить релиз latest-build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

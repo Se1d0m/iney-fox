@@ -18,6 +18,12 @@ function isClaudeWindow(win) {
   return TERMINALS.has(name) && /claude/i.test(title); // Claude Code в терминале или редакторе
 }
 
+function isCodexWindow(win) {
+  if (!win) return false;
+  const name = String(win.name || '').toLowerCase();
+  return name === 'codex' || (TERMINALS.has(name) && /codex/i.test(String(win.title || '')));
+}
+
 // Строка от PowerShell: «имя процесса<TAB>заголовок окна».
 function parseLine(line) {
   const text = String(line || '').replace(/\r$/, '');
@@ -94,4 +100,4 @@ function watchForeground(onChange, { spawnFn = spawn, platform = process.platfor
   };
 }
 
-module.exports = { isClaudeWindow, parseLine, watchForeground, SCRIPT };
+module.exports = { isClaudeWindow, isCodexWindow, parseLine, watchForeground, SCRIPT };

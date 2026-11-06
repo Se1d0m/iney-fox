@@ -96,7 +96,7 @@ const parts = (card) => {
 test('окно загружается и показывает понятные карточки задач', () => {
   const { els, handlers, calls, document } = loadWindow();
   handlers.onStatus({ connected: true });
-  assert.equal(els.status.textContent, 'Спит, жду сессий Claude Code');
+  assert.equal(els.status.textContent, 'Спит, жду сессий');
   const s = new Sessions();
   const now = Date.now();
   s.apply({ session_id: 'aaaaaaaa-1', hook_event_name: 'UserPromptSubmit', prompt: 'Сделай презентацию про лис', session_title: 'Презентация про лис', cwd: 'C:\\p\\лиса' }, now);
