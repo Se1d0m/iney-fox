@@ -268,6 +268,7 @@ class Sessions {
         resultFull: '',
         outcome: null,
         seen: true,
+        read: false,
         interrupted: false,
         promptId: null,
         donePromptId: null,
@@ -312,6 +313,7 @@ class Sessions {
       s.outcome = null;
       s.result = '';
       s.seen = false;
+      s.read = false;
     };
     if (['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'Stop', 'StopFailure'].includes(name)) ensureTask();
     if (name === 'Notification' && WAIT_NOTIFICATIONS.has(e.notification_type)) ensureTask();
@@ -341,6 +343,7 @@ class Sessions {
         s.outcome = null;
         s.activity = '';
         s.seen = false;
+        s.read = false;
         s.runningTools.clear();
         set('accepted');
         break;
@@ -505,6 +508,19 @@ class Sessions {
     return seen;
   }
 
+  // Прочитано — только конец праздничной анимации. Карточка и «Готово» остаются;
+  // убрать карточку в архив по-прежнему можно явным щелчком (see).
+  readFinished(now = Date.now(), minAgeMs = 0, provider = null) {
+    const ids = [];
+    for (const s of this.map.values()) {
+      if ((provider && s.provider !== provider) || s.seen || s.read || s.state !== 'done' ||
+        s.taskEndedAt == null || now - s.taskEndedAt < minAgeMs) continue;
+      s.read = true;
+      ids.push(s.id);
+    }
+    return ids;
+  }
+
   // Убирает сессии, от которых давно не было событий. Возвращает ID убранных.
   sweep(now = Date.now()) {
     const removed = [];
@@ -542,6 +558,7 @@ class Sessions {
           cwd: s.cwd,
           project: s.project,
           state: s.state,
+          read: s.read,
           // Прерывание — то же состояние «ошибка» для лисёнка, но подпись честнее.
           stateText: s.interrupted ? 'Прервано' : STATES[s.state],
           card: this.isCard(s),
@@ -581,6 +598,11 @@ class Sessions {
     const top = this.cards().sort((a, b) => PRIORITY[a.state] - PRIORITY[b.state])[0];
     if (top) return top.state;
     return this.map.size ? 'idle' : 'sleeping';
+  }
+
+  characterState() {
+    const states = this.cards().map(s => s.state === 'done' && s.read ? 'idle' : s.state);
+    return states.sort((a, b) => PRIORITY[a] - PRIORITY[b])[0] || (this.map.size ? 'idle' : 'sleeping');
   }
 }
 

@@ -80,7 +80,7 @@ function loadWindow(archiveItems = []) {
   return { els, handlers, calls, document };
 }
 
-const payload = (s) => ({ overall: s.overall(), list: s.cards(), openCount: s.size, archiveCount: 0 });
+const payload = (s) => ({ overall: s.overall(), characterState: s.characterState(), list: s.cards(), openCount: s.size, archiveCount: 0 });
 const parts = (card) => {
   const [top, title, progress, now, meta] = card.children;
   return {
@@ -92,6 +92,29 @@ const parts = (card) => {
     time: meta.lastChild,
   };
 };
+
+test('прочитанный готовый ответ сохраняет статус и карточку, но убирает позу радости без нового звука', () => {
+  const { els, handlers, calls, document } = loadWindow();
+  handlers.onStatus({ connected: true });
+  const s = new Sessions();
+  s.apply({ session_id: 'read', hook_event_name: 'UserPromptSubmit', prompt: 'Проверка' }, 1000);
+  handlers.onSessions(payload(s));
+  s.apply({ session_id: 'read', hook_event_name: 'Stop', last_assistant_message: 'Всё готово.' }, 2000);
+  handlers.onSessions(payload(s));
+  assert.equal(els.fox.dataset.pose, 'done');
+  assert.deepEqual(calls.sounds, ['done']);
+  s.readFinished(4000, 1500, 'claude');
+  handlers.onSessions(payload(s));
+  assert.equal(els.fox.dataset.pose, 'idle');
+  assert.equal(els.status.textContent, 'Готово');
+  assert.equal(document.body.dataset.state, 'done');
+  assert.equal(els.sessions.children.length, 1);
+  assert.equal(parts(els.sessions.children[0]).state, 'Готово');
+  assert.deepEqual(calls.sounds, ['done']);
+  handlers.onPrefs({ sound: true, compact: true });
+  assert.match(els.status.textContent, /Готово/);
+  assert.equal(els.fox.dataset.pose, 'idle');
+});
 
 test('окно загружается и показывает понятные карточки задач', () => {
   const { els, handlers, calls, document } = loadWindow();

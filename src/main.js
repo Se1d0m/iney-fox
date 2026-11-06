@@ -6,7 +6,7 @@ const hooks = require('./hooks');
 const codexHooks = require('./codex-hooks');
 const { Sessions, findInterrupt, recoverFromTranscript } = require('./sessions');
 const { readTailLines } = require('./transcript');
-const { watchForeground, isClaudeWindow, isCodexWindow } = require('./foreground');
+const { watchForeground, ReadingTracker } = require('./foreground');
 const { Archive } = require('./archive');
 const { placeAfterResize, restoreBounds, snapToEdges, defaultBounds } = require('./geometry');
 const { Prefs } = require('./prefs');
@@ -260,6 +260,7 @@ function sendSessions() {
   updateTrayTooltip();
   send('iney:sessions', {
     overall: sessions.overall(),
+    characterState: sessions.characterState(),
     list: all.filter((s) => s.card),
     openCount: all.length,
     archiveCount: archive ? archive.list().length : 0,
@@ -273,34 +274,23 @@ function forLog(record) {
   return text.length > 2000 ? { ...record, tool_response: text.slice(0, 2000) + '…' } : record;
 }
 
-// Вы читаете ответ: окно Claude активно не меньше FOCUS_MS — законченные задачи считаются
-// просмотренными, лисёнок перестаёт радоваться «готово» и садится отдыхать.
-// Но сначала он радуется хотя бы JOY_MS (если вы и так были в чате, когда Claude закончил).
-const FOCUS_MS = 2500;
-const JOY_MS = 6000;
-let claudeFocusSince = null;
-let codexFocusSince = null;
+// Чтение ответа гасит только праздничную позу; карточка и статус «Готово» остаются.
+const reading = new ReadingTracker();
 function logEvent(name, extra = {}) {
   fs.appendFile(logFile(), JSON.stringify({ received_at: new Date().toISOString(), hook_event_name: name, ...extra }) + '\n', () => {});
 }
 function onForeground(win) {
-  if (isCodexWindow(win)) codexFocusSince ??= Date.now();
-  else codexFocusSince = null;
-  const claude = isClaudeWindow(win);
-  if (claude && claudeFocusSince == null) {
-    claudeFocusSince = Date.now();
-    logEvent('IneyClaudeFocus', { window: win.name });
-  } else if (!claude && claudeFocusSince != null) {
-    claudeFocusSince = null;
-    logEvent('IneyClaudeBlur', { window: win.name });
+  const before = reading.provider;
+  reading.onForeground(win);
+  if (before !== reading.provider) {
+    if (before) logEvent(before === 'codex' ? 'IneyCodexBlur' : 'IneyClaudeBlur', { window: win.name });
+    if (reading.provider) logEvent(reading.provider === 'codex' ? 'IneyCodexFocus' : 'IneyClaudeFocus', { window: win.name });
   }
 }
 function seeIfReading(now = Date.now()) {
-  const ids = [];
-  if (claudeFocusSince != null && now - claudeFocusSince >= FOCUS_MS) ids.push(...sessions.seeFinished(now, JOY_MS, 'claude'));
-  if (codexFocusSince != null && now - codexFocusSince >= FOCUS_MS) ids.push(...sessions.seeFinished(now, JOY_MS, 'codex'));
+  const ids = reading.readFinished(sessions, now);
   if (!ids.length) return;
-  for (const id of ids) fs.appendFile(logFile(), JSON.stringify({ received_at: new Date(now).toISOString(), session_id: id, hook_event_name: 'IneySeenInClaude' }) + '\n', () => {});
+  for (const id of ids) fs.appendFile(logFile(), JSON.stringify({ received_at: new Date(now).toISOString(), session_id: id, hook_event_name: reading.provider === 'codex' ? 'IneyReadInCodex' : 'IneyReadInClaude' }) + '\n', () => {});
   sendSessions();
 }
 

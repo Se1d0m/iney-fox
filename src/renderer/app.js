@@ -134,7 +134,7 @@ function archiveEntry(r, i) {
 
 function render() {
   const { overall, list, openCount, archiveCount } = current;
-  setPose(connected ? overall : 'sleeping');
+  setPose(connected ? current.characterState || overall : 'sleeping');
   const compact = Boolean(prefs.compact);
   document.body.className = compact ? 'compact' : '';
   $('compactBtn').textContent = compact ? '▢' : '–';

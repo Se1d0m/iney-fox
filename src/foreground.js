@@ -21,15 +21,38 @@ function isClaudeWindow(win) {
 function isCodexWindow(win) {
   if (!win) return false;
   const name = String(win.name || '').toLowerCase();
-  return name === 'codex' || (TERMINALS.has(name) && /codex/i.test(String(win.title || '')));
+  return name === 'codex' || name === 'chatgpt' ||
+    /[\\/]OpenAI\.Codex_[^\\/]+[\\/]/i.test(String(win.path || '')) ||
+    (TERMINALS.has(name) && /codex/i.test(String(win.title || '')));
+}
+
+// Чтение подтверждается только после непрерывного пребывания в окне помощника
+// и короткой паузы после завершения ответа. Статус задачи при этом не меняется.
+class ReadingTracker {
+  constructor({ dwellMs = 1500 } = {}) {
+    this.dwellMs = dwellMs;
+    this.provider = null;
+    this.since = null;
+  }
+  onForeground(win, now = Date.now()) {
+    const provider = isCodexWindow(win) ? 'codex' : isClaudeWindow(win) ? 'claude' : null;
+    if (provider !== this.provider) {
+      this.provider = provider;
+      this.since = provider ? now : null;
+    }
+  }
+  readFinished(sessions, now = Date.now()) {
+    if (!this.provider || now - this.since < this.dwellMs) return [];
+    return sessions.readFinished(now, this.dwellMs, this.provider);
+  }
 }
 
 // Строка от PowerShell: «имя процесса<TAB>заголовок окна».
 function parseLine(line) {
   const text = String(line || '').replace(/\r$/, '');
   if (!text) return null;
-  const tab = text.indexOf('\t');
-  return tab < 0 ? { name: text, title: '' } : { name: text.slice(0, tab), title: text.slice(tab + 1) };
+  const [name, title = '', executable = ''] = text.split('\t');
+  return executable ? { name, title, path: executable } : { name, title };
 }
 
 const SCRIPT = `
@@ -52,8 +75,9 @@ while ($true) {
   [void][IneyFg]::GetWindowThreadProcessId($h, [ref]$p)
   $sb = New-Object Text.StringBuilder 512
   [void][IneyFg]::GetWindowText($h, $sb, 512)
-  $name = (Get-Process -Id $p).ProcessName
-  $line = "$name\`t$($sb.ToString() -replace '[\\r\\n\\t]', ' ')"
+  $foregroundProcess = Get-Process -Id $p
+  $name = $foregroundProcess.ProcessName
+  $line = "$name\`t$($sb.ToString() -replace '[\\r\\n\\t]', ' ')\`t$($foregroundProcess.Path)"
   if ($line -ne $last) { [Console]::Out.WriteLine($line); [Console]::Out.Flush(); $last = $line }
   Start-Sleep -Milliseconds 1000
 }
@@ -100,4 +124,4 @@ function watchForeground(onChange, { spawnFn = spawn, platform = process.platfor
   };
 }
 
-module.exports = { isClaudeWindow, isCodexWindow, parseLine, watchForeground, SCRIPT };
+module.exports = { isClaudeWindow, isCodexWindow, ReadingTracker, parseLine, watchForeground, SCRIPT };
