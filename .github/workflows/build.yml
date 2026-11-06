@@ -89,6 +89,6 @@ jobs:
             --title "Иней: Codex и Claude Code" \
             --notes "Собрано из коммита ${GITHUB_SHA::7}. Хранится только последний установщик. Для Codex: подключите его в меню Инея и проверьте хуки в Codex Settings → Hooks."
           if gh release view codex-preview-pr-1 >/dev/null 2>&1; then
-            gh release delete codex-preview-pr-1 --yes --cleanup-tag
+            gh release delete codex-preview-pr-1 --yes
           fi
           test "$(gh release view latest-build --json assets --jq '.assets | length')" -eq 1
