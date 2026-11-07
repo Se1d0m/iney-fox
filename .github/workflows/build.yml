@@ -92,3 +92,19 @@ jobs:
             gh release delete codex-preview-pr-1 --yes
           fi
           test "$(gh release view latest-build --json assets --jq '.assets | length')" -eq 1
+      - name: Подготовить временную ссылку для локальной установки
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          asset="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/latest-build" --jq '.assets[] | select(.name | endswith(".exe")) | .url')"
+          test -n "$asset"
+          curl --silent --show-error --max-time 30 --dump-header "$RUNNER_TEMP/iney-download-headers.txt" --output /dev/null \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "$asset"
+          download_url="$(sed -n 's/^[Ll]ocation: //p' "$RUNNER_TEMP/iney-download-headers.txt" | tr -d '\r')"
+          case "$download_url" in
+            https://release-assets.githubusercontent.com/*|https://objects.githubusercontent.com/*) ;;
+            *) echo 'GitHub did not return a release download redirect'; exit 1 ;;
+          esac
+          printf 'INEY_INSTALLER_URL=%s\n' "$download_url"
