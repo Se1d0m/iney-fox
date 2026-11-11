@@ -2,6 +2,9 @@
 // папку, задачу, шаг плана, состояние, итог и время работы.
 // Чистый модуль без Electron, поэтому его легко проверять тестами по записанным журналам.
 
+// В окне этот модуль предоставляет форматирование; поток событий обрабатывает Node.
+const isInternalCodexEvent = typeof module === 'object' && module.exports
+  ? require('./codex-internal').isInternalCodexEvent : () => false;
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 // Сессия занята (идёт инструмент или Claude ждёт ответа) — событий может не быть долго,
 // а карточка нужна: вы вернулись через 15 минут, а вопрос всё ещё висит.
@@ -215,6 +218,7 @@ class Sessions {
     this.busyTimeoutMs = Math.max(busyTimeoutMs, timeoutMs);
     this.onFinish = onFinish;
     this.map = new Map();
+    this.internalCodexSessions = new Set();
   }
 
   get(id) {
@@ -229,6 +233,14 @@ class Sessions {
   apply(e, now = eventTime(e)) {
     if (!e || !e.session_id || !e.hook_event_name) return false;
     if (e.iney_provider === 'codex') {
+      // Фильтруем до создания карточки, плана, звука и записи в архив.
+      // Запоминаем ID: у SessionEnd и поздних событий могут отсутствовать признаки.
+      if (e.transcript_path) this.internalCodexSessions.delete(e.session_id);
+      if (isInternalCodexEvent(e) || this.internalCodexSessions.has(e.session_id)) {
+        this.internalCodexSessions.add(e.session_id);
+        if (this.internalCodexSessions.size > 512) this.internalCodexSessions.delete(this.internalCodexSessions.values().next().value);
+        return this.map.delete(`codex:${e.session_id}`);
+      }
       // Codex has turn_id instead of prompt_id. Namespacing also keeps archives independent.
       e = { ...e, session_id: `codex:${e.session_id}`, prompt_id: e.turn_id || e.prompt_id, transcript_path: null };
       if (e.agent_id) return false; // subagent completion must not finish the parent task

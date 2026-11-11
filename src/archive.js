@@ -4,6 +4,7 @@
 // (так попросил пользователь: архив не должен дробиться на отдельные шаги).
 const fs = require('fs');
 const path = require('path');
+const { isInternalCodexArchiveRecord } = require('./codex-internal');
 
 const LIMIT = 10;
 
@@ -51,7 +52,20 @@ class Archive {
   load() {
     try {
       const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      if (Array.isArray(data)) this.items = dedupe(data).slice(0, this.limit);
+      if (Array.isArray(data)) {
+        const entries = dedupe(data);
+        const visible = entries.filter(r => !isInternalCodexArchiveRecord(r));
+        this.items = visible.slice(0, this.limit);
+        if (visible.length !== entries.length) {
+          // Одна исходная копия, а не новая копия при каждом запуске.
+          // Если копию сохранить нельзя, показываем чистый список без миграции файла.
+          const backup = `${this.file}.before-internal-filter`;
+          try {
+            if (!fs.existsSync(backup)) fs.copyFileSync(this.file, backup);
+          } catch { return; }
+          this.save();
+        }
+      }
     } catch {
       this.items = [];
     }
