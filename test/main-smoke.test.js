@@ -12,6 +12,9 @@ function fakeElectron(userData) {
   const sent = [];
   const popups = [];
   const loginItems = [];
+  const appEvents = {};
+  const windows = [];
+  let lastTray;
   let menu = [];
   let tooltip = '';
   const area = { x: 0, y: 0, width: 2560, height: 1392 };
@@ -20,10 +23,13 @@ function fakeElectron(userData) {
       this.opts = opts;
       this.bounds = { x: opts.x, y: opts.y, width: opts.width, height: opts.height };
       this.visible = false;
+      this.destroyed = false;
       this.events = {};
-      this.webContents = { send: (ch, payload) => sent.push([ch, payload]) };
+      this.webContents = { send: (ch, payload) => { this.alive(); sent.push([ch, payload]); }, isDestroyed: () => this.destroyed };
       BrowserWindow.last = this;
+      windows.push(this);
     }
+    alive() { if (this.destroyed) throw new TypeError('Object has been destroyed'); }
     setAlwaysOnTop() {}
     loadFile() {}
     once(ev, cb) {
@@ -33,29 +39,35 @@ function fakeElectron(userData) {
       this.events[ev] = cb;
     }
     showInactive() {
+      this.alive();
       this.visible = true;
     }
     hide() {
+      this.alive();
       this.visible = false;
     }
     isVisible() {
+      this.alive();
       return this.visible;
     }
     isDestroyed() {
-      return false;
+      return this.destroyed;
     }
+    destroy() { this.destroyed = true; this.visible = false; this.events.closed?.(); }
     getBounds() {
+      this.alive();
       return { ...this.bounds };
     }
     setBounds(b) {
+      this.alive();
       this.bounds = { ...this.bounds, ...b };
     }
   }
   const electron = {
     app: {
       requestSingleInstanceLock: () => true,
-      quit: () => {},
-      on: () => {},
+      quit: () => { appEvents['before-quit']?.(); },
+      on: (name, handler) => { appEvents[name] = handler; },
       whenReady: () => Promise.resolve(),
       getPath: () => userData,
       setAppUserModelId: () => {},
@@ -65,10 +77,11 @@ function fakeElectron(userData) {
     },
     BrowserWindow,
     Tray: class {
+      constructor() { this.events = {}; lastTray = this; }
       setToolTip(t) {
         tooltip = t;
       }
-      on() {}
+      on(name, handler) { this.events[name] = handler; }
       setContextMenu() {}
     },
     Menu: {
@@ -89,7 +102,7 @@ function fakeElectron(userData) {
     },
     nativeImage: { createFromPath: () => ({}) },
   };
-  return { electron, ipc, sent, popups, loginItems, BrowserWindow, menu: () => menu, tooltip: () => tooltip };
+  return { electron, ipc, sent, popups, loginItems, BrowserWindow, windows, appEvents, tray: () => lastTray, menu: () => menu, tooltip: () => tooltip };
 }
 
 test('главный процесс запускается, трей и окно работают', async () => {
@@ -177,6 +190,68 @@ test('главный процесс запускается, трей и окно
     assert.equal(fake.popups.length, 1);
     assert.equal(fake.popups[0].window, win);
     assert.ok(fake.menu().some((i) => i.label === 'Вернуть окно в угол'));
+
+    // Закрытие окна прячет его в трей. Открытие возвращает то же живое окно.
+    let prevented = false;
+    win.events.close({ preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(win.visible, false);
+    fake.tray().events.click();
+    assert.equal(win.visible, true);
+    assert.equal(fake.windows.length, 1);
+
+    // Если окно всё-таки уничтожено, поздние callbacks и IPC не трогают его.
+    win.destroy();
+    assert.doesNotThrow(() => fake.appEvents['window-all-closed']());
+    assert.doesNotThrow(() => win.events.moved());
+    assert.doesNotThrow(() => fake.ipc.on['iney:resize'](null, 200));
+    assert.equal(fake.menu()[0].label, 'Показать Инея');
+    assert.doesNotThrow(() => fake.tray().events.click());
+    const reopened = fake.BrowserWindow.last;
+    assert.notEqual(reopened, win);
+    await new Promise(r => setImmediate(r));
+    fake.ipc.on['iney:ready']({ sender: reopened.webContents });
+    assert.equal(reopened.visible, true);
+    assert.equal(fake.sent.at(-1)[0], 'iney:sessions');
+
+    // Повторный запуск EXE также восстанавливает окно и не создаёт дубликаты.
+    reopened.destroy();
+    assert.doesNotThrow(() => fake.appEvents['second-instance']());
+    const second = fake.BrowserWindow.last;
+    assert.notEqual(second, reopened);
+    const count = fake.windows.length;
+    fake.appEvents['second-instance']();
+    assert.equal(fake.windows.length, count);
+    await new Promise(r => setImmediate(r));
+    fake.ipc.on['iney:ready']({ sender: second.webContents });
+
+    // Архив открывается после готовности нового renderer, а не теряется при загрузке.
+    second.destroy();
+    const archiveMessages = fake.sent.filter(([ch]) => ch === 'iney:show-archive').length;
+    item('Открыть архив').click();
+    const archiveWindow = fake.BrowserWindow.last;
+    assert.equal(fake.sent.filter(([ch]) => ch === 'iney:show-archive').length, archiveMessages);
+    await new Promise(r => setImmediate(r));
+    fake.ipc.on['iney:ready']({ sender: second.webContents }); // старый renderer
+    assert.equal(fake.sent.filter(([ch]) => ch === 'iney:show-archive').length, archiveMessages);
+    fake.ipc.on['iney:ready']({ sender: archiveWindow.webContents });
+    assert.equal(fake.sent.filter(([ch]) => ch === 'iney:show-archive').length, archiveMessages + 1);
+    archiveWindow.destroy();
+    assert.doesNotThrow(() => item('Вернуть окно в угол').click());
+    await new Promise(r => setImmediate(r));
+    const finalWindow = fake.BrowserWindow.last;
+    fake.ipc.on['iney:ready']({ sender: finalWindow.webContents });
+
+    // «Выход» не превращается в скрытие, запоздалый повторный запуск не воскрешает окно.
+    item('Выход').click();
+    let quitPrevented = false;
+    finalWindow.events.close({ preventDefault: () => { quitPrevented = true; } });
+    assert.equal(quitPrevented, false);
+    finalWindow.destroy();
+    const quitCount = fake.windows.length;
+    fake.appEvents['second-instance']();
+    fake.tray().events.click();
+    assert.equal(fake.windows.length, quitCount);
   } finally {
     Module._load = origLoad;
     require('http').Server.prototype.listen = origListen;

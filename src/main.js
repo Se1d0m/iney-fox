@@ -29,6 +29,13 @@ const MAX_HEIGHT = 660; // с лисёнком над карточкой
 
 let win = null;
 let tray = null;
+let quitting = false;
+let rendererReady = false;
+let archiveOnReady = false;
+
+function hasWindow() {
+  return Boolean(win && !win.isDestroyed());
+}
 
 const dataDir = () => app.getPath('userData');
 const logFile = () => path.join(dataDir(), 'events.jsonl');
@@ -66,7 +73,7 @@ function loadBounds() {
 }
 
 function saveBounds() {
-  if (!win) return;
+  if (!hasWindow()) return;
   const { x, y, height } = win.getBounds();
   try {
     fs.writeFileSync(stateFile(), JSON.stringify({ x, y, bottom: y + height }));
@@ -104,7 +111,10 @@ function applyAutostart() {
 }
 
 function createWindow() {
-  win = new BrowserWindow({
+  if (quitting) return null;
+  if (hasWindow()) return win;
+  rendererReady = false;
+  const target = new BrowserWindow({
     ...loadBounds(),
     width: WIDTH,
     height: HEIGHT,
@@ -124,39 +134,71 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.once('ready-to-show', () => win.showInactive());
+  win = target;
+  target.setAlwaysOnTop(true, 'screen-saver');
+  target.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  target.once('ready-to-show', () => {
+    if (!quitting && win === target && !target.isDestroyed()) {
+      target.showInactive();
+      updateTray();
+    }
+  });
+  // Alt+F4 и системное «Закрыть» прячут окно; «Выход» действительно завершает Инея.
+  target.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    target.hide();
+    updateTray();
+  });
+  target.on('closed', () => {
+    if (win !== target) return;
+    win = null;
+    rendererReady = false;
+    updateTray();
+  });
   // Отпустили окно после перетаскивания: у края экрана оно прилипает вплотную.
-  win.on('moved', () => {
-    const b = win.getBounds();
+  target.on('moved', () => {
+    if (target.isDestroyed() || win !== target) return;
+    const b = target.getBounds();
     const snapped = snapToEdges(b, screen.getDisplayMatching(b).workArea);
-    if (snapped.x !== b.x || snapped.y !== b.y) win.setBounds(snapped);
+    if (snapped.x !== b.x || snapped.y !== b.y) target.setBounds(snapped);
     saveBounds();
   });
+  return target;
+}
+
+function showWindow() {
+  const target = createWindow();
+  if (!target) return;
+  if (rendererReady) target.showInactive();
+  updateTray();
 }
 
 // Пункт трея «Вернуть окно в угол»: если окно потерялось или мешает.
 function resetPosition() {
-  if (!win) return;
-  const b = win.getBounds();
-  win.setBounds(defaultBounds(screen.getPrimaryDisplay().workArea, WIDTH, b.height));
+  const target = createWindow();
+  if (!target) return;
+  const b = target.getBounds();
+  target.setBounds(defaultBounds(screen.getPrimaryDisplay().workArea, WIDTH, b.height));
   saveBounds();
-  win.showInactive();
-  updateTray();
+  showWindow();
 }
 
 function showArchive() {
-  if (!win) return;
-  win.showInactive();
-  send('iney:show-archive');
-  updateTray();
+  if (quitting) return;
+  archiveOnReady = true;
+  showWindow();
+  if (rendererReady) {
+    archiveOnReady = false;
+    send('iney:show-archive');
+  }
 }
 
 function toggleWindow() {
-  if (!win) return;
+  if (quitting) return;
+  if (!hasWindow()) { showWindow(); return; }
   if (win.isVisible()) win.hide();
-  else win.showInactive();
+  else showWindow();
   updateTray();
 }
 
@@ -176,7 +218,7 @@ function setConnected(on, provider = 'claude') {
 function trayTemplate() {
   const connected = hooks.installed();
   return [
-    { label: win?.isVisible() ? 'Скрыть Инея' : 'Показать Инея', click: toggleWindow },
+    { label: hasWindow() && win.isVisible() ? 'Скрыть Инея' : 'Показать Инея', click: toggleWindow },
     { label: 'Открыть архив', click: showArchive },
     { label: 'Вернуть окно в угол', click: resetPosition },
     {
@@ -225,14 +267,14 @@ function trayTemplate() {
 }
 
 function updateTray() {
-  if (!tray) return;
+  if (quitting || !tray || tray.isDestroyed?.()) return;
   tray.setContextMenu(Menu.buildFromTemplate(trayTemplate()));
   updateTrayTooltip();
 }
 
 // Подсказка при наведении на значок: «Иней: 2 задачи, 1 ждёт вас».
 function updateTrayTooltip() {
-  if (!tray) return;
+  if (quitting || !tray || tray.isDestroyed?.()) return;
   const all = sessions.list();
   tray.setToolTip(summaryLine(all.filter((s) => s.card), all.length));
 }
@@ -246,7 +288,7 @@ function createTray() {
 }
 
 function send(channel, payload) {
-  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  if (!quitting && rendererReady && hasWindow() && !win.webContents.isDestroyed?.()) win.webContents.send(channel, payload);
 }
 
 function sendStatus() {
@@ -358,8 +400,10 @@ function startServer() {
   server.listen(hooks.PORT, '127.0.0.1');
 }
 
-app.on('second-instance', () => win?.showInactive());
-app.on('window-all-closed', (e) => e.preventDefault());
+app.on('before-quit', () => { quitting = true; });
+app.on('second-instance', showWindow);
+// Подписка сама сохраняет приложение с треем; это событие не передаёт Event.
+app.on('window-all-closed', () => {});
 
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('com.se1d0m.iney');
@@ -372,7 +416,15 @@ app.whenReady().then(() => {
   startSweeper();
   ipcMain.handle('iney:connect', (_e, provider) => setConnected(true, provider));
   ipcMain.handle('iney:hide', () => toggleWindow());
-  ipcMain.on('iney:ready', sendStatus);
+  ipcMain.on('iney:ready', (event) => {
+    if (quitting || !hasWindow() || (event?.sender && event.sender !== win.webContents)) return;
+    rendererReady = true;
+    sendStatus();
+    if (archiveOnReady) {
+      archiveOnReady = false;
+      send('iney:show-archive');
+    }
+  });
   // Вы посмотрели законченную задачу — карточка уходит в архив.
   ipcMain.handle('iney:see', (_e, id) => {
     if (sessions.see(String(id))) sendSessions();
