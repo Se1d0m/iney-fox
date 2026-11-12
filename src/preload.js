@@ -1,6 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('iney', {
+  onSnowActive: (cb) => ipcRenderer.on('iney:snow-active', (_e, on) => cb(on)),
+  snowGeometry: (g) => ipcRenderer.send('iney:snow-geometry', g),
   onSessions: (cb) => ipcRenderer.on('iney:sessions', (_e, data) => cb(data)),
   onStatus: (cb) => ipcRenderer.on('iney:status', (_e, data) => cb(data)),
   onError: (cb) => ipcRenderer.on('iney:error', (_e, msg) => cb(msg)),

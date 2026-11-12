@@ -1,0 +1,43 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startSnowBridge, validGeometry, PIPE } = require('../src/snow-bridge');
+const geometry = () => ({ width: 340, height: 400, card: { x: 8, y: 100, w: 324, h: 292 }, masks: [], paws: [], pose: 'idle' });
+test('snow bridge validates bounded geometry, finite coordinates and mask count', () => {
+  assert.deepEqual([...PIPE].slice(0, 4).map(c => c.charCodeAt(0)), [92, 92, 46, 92]);
+  assert.equal(validGeometry(geometry()), true);
+  for (const bad of [ { width: NaN }, { card: { x: -1, y: 0, w: 30, h: 30 } }, { masks: Array(13).fill(geometry().card) }, { pose: 'x'.repeat(25) }, { height: Infinity } ]) assert.equal(validGeometry({ ...geometry(), ...bad }), false);
+});
+test('snow bridge sends only geometry from its own visible HWND, handles backpressure and stops', () => {
+  const socket = new EventEmitter(); socket.writable = true; socket.writableLength = 0;
+  const packets = []; socket.write = p => packets.push(JSON.parse(p)); socket.destroy = () => socket.emit('close');
+  const states = []; const webContents = {}; let visible = true;
+  const win = { webContents, isDestroyed: () => false, isVisible: () => visible, getNativeWindowHandle: () => { const b = Buffer.alloc(8); b.writeBigUInt64LE(123456n); return b; } };
+  const bridge = startSnowBridge({ getWindow: () => win, notify: s => states.push(s), connect: () => socket });
+  assert.equal(bridge.publish({ sender: webContents }, geometry()), false);
+  socket.emit('connect');
+  assert.equal(bridge.publish({ sender: {} }, geometry()), false);
+  visible = false; assert.equal(bridge.publish({ sender: webContents }, geometry()), false); visible = true;
+  socket.writableLength = 9000; assert.equal(bridge.publish({ sender: webContents }, geometry()), false); socket.writableLength = 0;
+  assert.equal(bridge.publish({ sender: webContents }, geometry()), true);
+  assert.equal(packets[0].hwnd, '123456'); assert.equal(packets[0].pid, process.pid);
+  assert.deepEqual(Object.keys(packets[0]).sort(), ['width', 'height', 'card', 'masks', 'paws', 'pose', 'hwnd', 'pid'].sort());
+  bridge.stop(); assert.deepEqual(states, [true, false, false]); assert.equal(bridge.active, false);
+});
+test('snow sampler sleeps without SNOW, sends card/animated paws, disables in compact mode and stops', () => {
+  let listener, interval, clears = 0, compact = false;
+  const sent = []; const element = (r, dataset = {}) => ({ getBoundingClientRect: () => r, dataset });
+  const card = element({ left: 8, top: 100, right: 332, bottom: 392, width: 324, height: 292 });
+  const paw = element({ left: 140, top: 80, right: 152, bottom: 104, width: 12, height: 24 });
+  const document = { hidden: false, body: { classList: { contains: () => compact } }, getElementById: () => card, querySelector: () => ({ dataset: { pose: 'working' } }), querySelectorAll: () => [paw] };
+  const context = { document, innerWidth: 340, innerHeight: 400, performance: { now: () => 100 }, window: { iney: { onSnowActive: cb => listener = cb, snowGeometry: g => sent.push(g) } }, setInterval: cb => { interval = cb; return 1; }, clearInterval: () => clears++ };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/renderer/snow.js'), 'utf8'), context);
+  assert.equal(interval, undefined); assert.equal(sent.length, 0);
+  listener(true); assert.equal(sent[0].card.y, 100); assert.equal(sent[0].paws[0].y, 94); assert.equal(sent[0].pose, 'working');
+  interval(); assert.equal(sent.length, 1, 'identical geometry is coalesced');
+  compact = true; interval(); assert.equal(sent[1].pose, 'compact'); assert.equal(sent[1].masks.length, 0);
+  listener(false); assert.equal(clears, 2);
+});

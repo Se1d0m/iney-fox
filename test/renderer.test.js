@@ -67,7 +67,7 @@ function loadWindow(archiveItems = []) {
   // Порядок как в index.html.
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['../sessions.js', '../character.js', 'skins/fox.js', 'app.js']);
+  assert.deepEqual(scripts, ['../sessions.js', '../character.js', 'skins/fox.js', 'app.js', 'snow.js']);
   for (const src of scripts) {
     const file = path.join(__dirname, '..', 'src', 'renderer', src);
     if (src === 'app.js') {

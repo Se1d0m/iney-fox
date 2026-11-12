@@ -11,6 +11,7 @@ const { Archive } = require('./archive');
 const { placeAfterResize, restoreBounds, snapToEdges, defaultBounds } = require('./geometry');
 const { Prefs } = require('./prefs');
 const { summaryLine } = require('./sessions');
+const { startSnowBridge } = require('./snow-bridge');
 
 // INEY_SCALE — для проверки вида при масштабе экрана 125% и 150% (условие О6),
 // не меняя настройки Windows. Должно стоять до готовности приложения.
@@ -32,6 +33,7 @@ let tray = null;
 let quitting = false;
 let rendererReady = false;
 let archiveOnReady = false;
+let snowBridge = null;
 
 function hasWindow() {
   return Boolean(win && !win.isDestroyed());
@@ -414,11 +416,18 @@ app.whenReady().then(() => {
   createTray();
   startServer();
   startSweeper();
+  // The fake Electron used by core tests has no native HWND.
+  if (process.platform === 'win32' && typeof win?.getNativeWindowHandle === 'function') {
+    snowBridge = startSnowBridge({ getWindow: () => hasWindow() ? win : null, notify: on => { if (rendererReady && hasWindow()) send('iney:snow-active', on); } });
+    app.on('will-quit', () => snowBridge.stop());
+  }
+  ipcMain.on('iney:snow-geometry', (event, geometry) => snowBridge?.publish(event, geometry));
   ipcMain.handle('iney:connect', (_e, provider) => setConnected(true, provider));
   ipcMain.handle('iney:hide', () => toggleWindow());
   ipcMain.on('iney:ready', (event) => {
     if (quitting || !hasWindow() || (event?.sender && event.sender !== win.webContents)) return;
     rendererReady = true;
+    send('iney:snow-active', Boolean(snowBridge?.active));
     sendStatus();
     if (archiveOnReady) {
       archiveOnReady = false;

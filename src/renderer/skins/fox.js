@@ -183,7 +183,7 @@
   <g class="fx-glow"><ellipse cx="80" cy="100" rx="70" ry="64" fill="url(#fx-glowgrad)"/></g>
   <g class="fx-sit">
     ${tail}
-    <g class="fx-bodyall">${body}${head}${pawWave}${pawChin}</g>
+    <g class="fx-bodyall"><g class="fx-torso">${body}</g>${head}${pawWave}${pawChin}</g>
   </g>
   ${curl}
   ${props}
