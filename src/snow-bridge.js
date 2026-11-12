@@ -5,7 +5,8 @@ const PIPE = "\\\\.\\pipe\\SNOW.Iney.v1";
 function validGeometry(g) {
   if (!g || !Number.isFinite(g.width) || !Number.isFinite(g.height) || g.width < 100 || g.width > 4000 || g.height < 20 || g.height > 4000) return false;
   const rect = r => r && [r.x, r.y, r.w, r.h].every(Number.isFinite) && r.x >= 0 && r.y >= 0 && r.w > 0 && r.h > 0 && r.x + r.w <= g.width + 1 && r.y + r.h <= g.height + 1;
-  return rect(g.card) && Array.isArray(g.masks) && g.masks.length <= 12 && g.masks.every(rect) && Array.isArray(g.paws) && g.paws.length <= 4 && g.paws.every(rect) && typeof g.pose === 'string' && g.pose.length <= 24;
+  const radius = n => n === undefined || (Number.isFinite(n) && n >= 0 && n <= Math.min(g.card?.w || 0, g.card?.h || 0) / 2);
+  return rect(g.card) && radius(g.leftRadius) && radius(g.rightRadius) && Array.isArray(g.masks) && g.masks.length <= 12 && g.masks.every(rect) && Array.isArray(g.paws) && g.paws.length <= 4 && g.paws.every(rect) && typeof g.pose === 'string' && g.pose.length <= 24;
 }
 
 function startSnowBridge({ getWindow, notify, connect = net.createConnection, retryMs = 5000 }) {

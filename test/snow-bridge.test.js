@@ -9,7 +9,8 @@ const geometry = () => ({ width: 340, height: 400, card: { x: 8, y: 100, w: 324,
 test('snow bridge validates bounded geometry, finite coordinates and mask count', () => {
   assert.deepEqual([...PIPE].slice(0, 4).map(c => c.charCodeAt(0)), [92, 92, 46, 92]);
   assert.equal(validGeometry(geometry()), true);
-  for (const bad of [ { width: NaN }, { card: { x: -1, y: 0, w: 30, h: 30 } }, { masks: Array(13).fill(geometry().card) }, { pose: 'x'.repeat(25) }, { height: Infinity } ]) assert.equal(validGeometry({ ...geometry(), ...bad }), false);
+  assert.equal(validGeometry({ ...geometry(), leftRadius: 20, rightRadius: 13 }), true);
+  for (const bad of [ { width: NaN }, { card: { x: -1, y: 0, w: 30, h: 30 } }, { masks: Array(13).fill(geometry().card) }, { pose: 'x'.repeat(25) }, { height: Infinity }, { leftRadius: -1 }, { rightRadius: NaN }, { leftRadius: 9999 } ]) assert.equal(validGeometry({ ...geometry(), ...bad }), false);
 });
 test('snow bridge sends only geometry from its own visible HWND, handles backpressure and stops', () => {
   const socket = new EventEmitter(); socket.writable = true; socket.writableLength = 0;
@@ -33,11 +34,12 @@ test('snow sampler sleeps without SNOW, sends card/animated paws, disables in co
   const card = element({ left: 8, top: 100, right: 332, bottom: 392, width: 324, height: 292 });
   const paw = element({ left: 140, top: 80, right: 152, bottom: 104, width: 12, height: 24 });
   const document = { hidden: false, body: { classList: { contains: () => compact } }, getElementById: () => card, querySelector: () => ({ dataset: { pose: 'working' } }), querySelectorAll: () => [paw] };
-  const context = { document, innerWidth: 340, innerHeight: 400, performance: { now: () => 100 }, window: { iney: { onSnowActive: cb => listener = cb, snowGeometry: g => sent.push(g) } }, setInterval: cb => { interval = cb; return 1; }, clearInterval: () => clears++ };
+  const context = { document, innerWidth: 340, innerHeight: 400, getComputedStyle: () => ({ borderTopLeftRadius: compact ? '13px' : '20px', borderTopRightRadius: compact ? '13px' : '20px' }), performance: { now: () => 100 }, window: { iney: { onSnowActive: cb => listener = cb, snowGeometry: g => sent.push(g) } }, setInterval: cb => { interval = cb; return 1; }, clearInterval: () => clears++ };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/renderer/snow.js'), 'utf8'), context);
   assert.equal(interval, undefined); assert.equal(sent.length, 0);
   listener(true); assert.equal(sent[0].card.y, 100); assert.equal(sent[0].paws[0].y, 94); assert.equal(sent[0].pose, 'working');
+  assert.equal(sent[0].leftRadius, 20); assert.equal(sent[0].rightRadius, 20);
   interval(); assert.equal(sent.length, 1, 'identical geometry is coalesced');
-  compact = true; interval(); assert.equal(sent[1].pose, 'compact'); assert.equal(sent[1].masks.length, 0);
+  compact = true; interval(); assert.equal(sent[1].pose, 'compact'); assert.equal(sent[1].masks.length, 0); assert.equal(sent[1].leftRadius, 13);
   listener(false); assert.equal(clears, 2);
 });

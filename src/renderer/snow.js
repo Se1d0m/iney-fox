@@ -13,13 +13,19 @@
   }
   function sample() {
     if (document.hidden) return;
-    const card = box(document.getElementById('root'));
+    const root = document.getElementById('root');
+    const card = box(root);
     if (!card) return;
+    const style = getComputedStyle(root);
+    const radius = value => {
+      const n = parseFloat(value) || 0;
+      return Math.max(0, Math.min(card.w / 2, card.h / 2, value.includes('%') ? card.w * n / 100 : n));
+    };
     const fox = document.querySelector('.iney-fox');
     const compact = document.body.classList.contains('compact');
     const masks = compact ? [] : [...document.querySelectorAll('.fx-torso, .fx-head, .fx-ear, .fx-tail-sway, .fx-curl-breath, .fx-leg')].map(e => box(e)).filter(Boolean);
     const paws = compact ? [] : [...document.querySelectorAll('.fx-leg')].map(e => box(e, true)).filter(Boolean);
-    const g = { width: innerWidth, height: innerHeight, card, masks, paws, pose: compact ? 'compact' : fox?.dataset.pose || 'idle' };
+    const g = { width: innerWidth, height: innerHeight, card, leftRadius: radius(style.borderTopLeftRadius), rightRadius: radius(style.borderTopRightRadius), masks, paws, pose: compact ? 'compact' : fox?.dataset.pose || 'idle' };
     const encoded = JSON.stringify(g);
     const now = performance.now();
     if (encoded !== previous || now - heartbeat >= 1000) {
