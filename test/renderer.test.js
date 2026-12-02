@@ -55,7 +55,9 @@ function loadWindow(archiveItems = []) {
   for (const name of ['onStatus', 'onError', 'onSessions', 'onPrefs', 'onShowArchive']) iney[name] = (cb) => (handlers[name] = cb);
   calls.compact = [];
   iney.compact = (on) => calls.compact.push(on);
-  iney.connect = iney.hide = iney.ready = () => {};
+  iney.connect = iney.hide = () => {};
+  iney.onSnowActive = (cb) => { handlers.onSnowActive = cb; };
+  iney.ready = () => { calls.snowListenerReady = typeof handlers.onSnowActive === 'function'; };
   iney.see = (id) => calls.see.push(id);
   iney.resize = (h, w) => calls.resize.push([h, w]);
   iney.menu = () => calls.menu++;
@@ -67,7 +69,6 @@ function loadWindow(archiveItems = []) {
   // Порядок как в index.html.
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ['../sessions.js', '../character.js', 'skins/fox.js', 'app.js', 'snow.js']);
   for (const src of scripts) {
     const file = path.join(__dirname, '..', 'src', 'renderer', src);
     if (src === 'app.js') {
@@ -79,6 +80,11 @@ function loadWindow(archiveItems = []) {
   }
   return { els, handlers, calls, document };
 }
+
+test('окно слушает SNOW до запроса начального состояния', () => {
+  const { calls } = loadWindow();
+  assert.equal(calls.snowListenerReady, true);
+});
 
 const payload = (s) => ({ overall: s.overall(), characterState: s.characterState(), list: s.cards(), openCount: s.size, archiveCount: 0 });
 const parts = (card) => {

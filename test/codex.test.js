@@ -45,12 +45,12 @@ test('Codex: задача, план, вопрос, разрешение, ито�
   s.apply(event('PreToolUse', { tool_name: 'apply_patch' }), 3000);
   assert.match(s.get('codex:same').activity, /Правит/);
   s.apply(event('PreToolUse', { tool_name: 'request_user_input_async', tool_input: { questions: [{ title: 'Какой цвет?' }] } }), 4000);
-  assert.equal(s.get('codex:same').state, 'waiting');
-  assert.equal(s.get('codex:same').detail, 'Какой цвет?');
-  s.apply(event('PostToolUse', { tool_name: 'request_user_input_async' }), 4500);
-  assert.equal(s.get('codex:same').state, 'waiting');
+  assert.equal(s.cards()[0].state, 'working');
+  s.apply(event('PostToolUse', { tool_name: 'request_user_input_async', tool_input: { questions: [{ title: 'Какой цвет?' }] }, tool_response: '{"accepted":true}' }), 4500);
+  assert.equal(s.cards()[0].state, 'waiting');
+  assert.equal(s.cards()[0].detail, 'Какой цвет?');
   s.apply(event('PermissionRequest', { tool_name: 'Bash' }), 5000);
-  assert.equal(s.get('codex:same').state, 'waiting');
+  assert.equal(s.cards()[0].detail, 'Какой цвет?');
   s.apply(event('Stop', { last_assistant_message: 'Лисёнок проверен. Всё работает.' }), 6000);
   s.apply(event('PreToolUse', { tool_name: 'Bash' }), 7000);
   assert.equal(s.get('codex:same').state, 'done');
@@ -70,6 +70,31 @@ test('Codex: задача, план, вопрос, разрешение, ито�
   assert.equal(s.get('codex:same').outcome, 'interrupted');
   s.apply(event('SessionEnd', { turn_id: undefined }), 25000);
   assert.equal(s.get('codex:same'), undefined);
+});
+
+test('Codex: автоматические проверки и неотправленные вопросы не зовут пользователя', () => {
+  const s = new Sessions();
+  const apply = (hook_event_name, extra) => s.apply({
+    iney_provider: 'codex', session_id: 'a', turn_id: 't1', hook_event_name, ...extra,
+  }, 1000);
+  const question = { tool_name: 'request_user_input_async', tool_input: { questions: [{ title: 'Подтвердить?' }] } };
+  assert.equal(apply('PermissionRequest', { tool_name: 'Bash' }), false);
+  assert.equal(s.size, 0, 'одна внутренняя проверка не создаёт карточку');
+  apply('UserPromptSubmit', { prompt: 'Проверь проект' });
+  apply('PreToolUse', { tool_name: 'Bash' });
+  apply('PermissionRequest', { tool_name: 'Bash' });
+  assert.equal(s.characterState(), 'working');
+  apply('PostToolUse', { tool_name: 'Bash' });
+  apply('PreToolUse', question);
+  apply('PostToolUse', { ...question, tool_response: '{"accepted":false}' });
+  assert.equal(s.characterState(), 'thinking');
+  apply('PostToolUse', { ...question, tool_response: { accepted: true } });
+  apply('PreToolUse', { tool_name: 'Bash' });
+  apply('PostToolUse', { tool_name: 'Bash' });
+  assert.equal(s.characterState(), 'waiting', 'подтверждённый вопрос ждёт ответа при параллельной работе');
+  apply('UserPromptSubmit', { turn_id: 't2', prompt: '<send_user_message_question_reply>…</send_user_message_question_reply>' });
+  apply('PostToolUse', { ...question, tool_response: { accepted: true } });
+  assert.equal(s.characterState(), 'accepted', 'ответ снимает ожидание, старое событие не восстанавливает его');
 });
 
 test('Codex: родитель не завершается от событий помощника, транскрипт Claude не читается', () => {

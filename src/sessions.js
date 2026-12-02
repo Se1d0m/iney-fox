@@ -32,7 +32,7 @@ const PRIORITY = { waiting: 0, working: 1, searching: 1, thinking: 1, accepted: 
 const ACTIVE = new Set(['accepted', 'thinking', 'searching', 'working', 'waiting']);
 
 const SEARCH_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'ToolSearch', 'NotebookRead']);
-const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'request_user_input', 'request_user_input_async']);
+const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 const WAIT_NOTIFICATIONS = new Set(['permission_prompt', 'elicitation_dialog', 'elicitation_url_dialog', 'agent_needs_input']);
 // Инструменты плана: план приложения Claude (вкладка Code) и список задач консольного Claude Code.
 const isPlanTool = (name) => name === 'TodoWrite' || /(^|__)update_plan$/.test(String(name || ''));
@@ -122,6 +122,16 @@ function questionText(e) {
   if (q) return clip(q);
   if (e.tool_name === 'ExitPlanMode') return 'План готов, нужно ваше одобрение';
   return e.iney_provider === 'codex' ? 'Codex задал вопрос' : 'Claude задал вопрос';
+}
+
+function deliveredCodexQuestion(event) {
+  if (event.tool_name !== 'request_user_input_async') return '';
+  let response = event.tool_response;
+  if (typeof response === 'string') {
+    try { response = JSON.parse(response); } catch { return ''; }
+  }
+  const question = event.tool_input?.questions?.[0]?.title;
+  return response?.accepted === true && typeof question === 'string' ? clip(question.trim()) : '';
 }
 
 // Новый план после вызова инструмента плана. План — массив { content, status }.
@@ -244,6 +254,9 @@ class Sessions {
       // Codex has turn_id instead of prompt_id. Namespacing also keeps archives independent.
       e = { ...e, session_id: `codex:${e.session_id}`, prompt_id: e.turn_id || e.prompt_id, transcript_path: null };
       if (e.agent_id) return false; // subagent completion must not finish the parent task
+      // Codex invokes this hook before routing approval to the user, a hook or auto-review.
+      // There is no indication here that the chat actually shows a button.
+      if (e.hook_event_name === 'PermissionRequest') return false;
     }
     const name = e.hook_event_name;
     if (name === 'SessionEnd') {
@@ -272,6 +285,7 @@ class Sessions {
         lastEvent: '',
         state: 'idle',
         detail: '',
+        codexQuestion: '',
         title: '',
         prompt: '',
         plan: null,
@@ -335,6 +349,8 @@ class Sessions {
         set('idle');
         break;
       case 'UserPromptSubmit': {
+        // An answer to the question also arrives as UserPromptSubmit from the desktop.
+        s.codexQuestion = '';
         const prompt = realPrompt(e.prompt);
         if (prompt) {
           // Новая задача от вас: старый план и итог больше не относятся к делу.
@@ -370,15 +386,20 @@ class Sessions {
         else set('working');
         break;
       case 'PostToolUse':
-      case 'PostToolUseFailure':
+      case 'PostToolUseFailure': {
         if (e.tool_use_id) {
           s.runningTools.delete(e.tool_use_id);
           s.finishedTools.add(e.tool_use_id);
           if (s.finishedTools.size > 500) s.finishedTools.delete(s.finishedTools.values().next().value);
         }
         if (name === 'PostToolUseFailure' && e.is_interrupt) this.interrupt(s.id, now);
-        else if (e.tool_name !== 'request_user_input_async') set('thinking');
+        else if (s.provider === 'codex' || e.tool_name !== 'request_user_input_async') set('thinking');
+        if (s.provider === 'codex' && name === 'PostToolUse' && s.taskEndedAt == null) {
+          const question = deliveredCodexQuestion(e);
+          if (question) s.codexQuestion = question;
+        }
         break;
+      }
       case 'PermissionRequest':
         // В приложении Claude вопрос AskUserQuestion тоже приходит как PermissionRequest.
         if (QUESTION_TOOLS.has(e.tool_name)) set('waiting', questionText(e));
@@ -390,7 +411,7 @@ class Sessions {
       case 'Notification':
         // Через ~6 с после запроса разрешения приходит английское уведомление о том же —
         // если уже ждём ответа, оставляем русскую подпись из PermissionRequest.
-        if (WAIT_NOTIFICATIONS.has(e.notification_type) && !(s.state === 'waiting' && s.detail)) set('waiting', clip(e.message || 'Claude ждёт вас'));
+        if (s.provider !== 'codex' && WAIT_NOTIFICATIONS.has(e.notification_type) && !(s.state === 'waiting' && s.detail)) set('waiting', clip(e.message || 'Claude ждёт вас'));
         break;
       case 'PreCompact':
         s.activity = 'Сжимает контекст';
@@ -423,6 +444,7 @@ class Sessions {
   // Задача закончилась: время работы замирает, опоздавшие события этой задачи не учитываются,
   // запись уходит в архив.
   finishTask(s, now, promptId, outcome) {
+    s.codexQuestion = '';
     s.donePromptId = promptId || s.promptId || '?';
     s.runningTools.clear();
     const wasRunning = s.taskStartedAt != null && s.taskEndedAt == null;
@@ -537,7 +559,7 @@ class Sessions {
   sweep(now = Date.now()) {
     const removed = [];
     for (const [id, s] of this.map) {
-      const busy = s.state === 'waiting' || s.runningTools.size > 0;
+      const busy = s.state === 'waiting' || s.codexQuestion || s.runningTools.size > 0;
       if (now - s.lastEventAt >= (busy ? this.busyTimeoutMs : this.timeoutMs)) {
         if (s.taskStartedAt != null && s.taskEndedAt == null) {
           s.result = 'Нет вестей от сессии';
@@ -564,26 +586,28 @@ class Sessions {
       .map((s) => {
         const step = planStep(s.plan);
         const running = s.taskStartedAt != null && s.taskEndedAt == null;
+        const state = running && s.codexQuestion ? 'waiting' : s.state;
+        const detail = running && s.codexQuestion ? s.codexQuestion : s.detail;
         return {
           id: s.id,
           shortId: s.id.slice(0, 8),
           cwd: s.cwd,
           project: s.project,
-          state: s.state,
+          state,
           read: s.read,
           // Прерывание — то же состояние «ошибка» для лисёнка, но подпись честнее.
-          stateText: s.interrupted ? 'Прервано' : STATES[s.state],
+          stateText: s.interrupted ? 'Прервано' : STATES[state],
           card: this.isCard(s),
           title: s.title || (s.taskStartedAt != null ? 'Задача' : 'Новая сессия'),
           prompt: s.prompt,
           step,
           // Строка о ходе работы: вопрос, итог, шаг плана или текущее действие.
-          progress: s.state === 'waiting' ? s.detail : !running && s.result ? s.result : step ? `Шаг ${step.index} из ${step.total}: ${step.text}` : s.activity || STATES[s.state],
+          progress: state === 'waiting' ? detail : !running && s.result ? s.result : step ? `Шаг ${step.index} из ${step.total}: ${step.text}` : s.activity || STATES[state],
           activity: s.activity,
           // Вторая строка под шагом плана: что Claude делает прямо сейчас — чтобы карточка
           // не выглядела застывшей, пока шаг плана долго не меняется.
-          now: running && step && s.state !== 'waiting' && s.activity ? s.activity : '',
-          detail: s.detail,
+          now: running && step && state !== 'waiting' && s.activity ? s.activity : '',
+          detail,
           result: s.result,
           lastEvent: s.lastEvent,
           lastEventAt: s.lastEventAt,
